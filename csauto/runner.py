@@ -25,7 +25,14 @@ from .execution import (
     resolve_runtime,
 )
 from .logs import is_recent, parse_start_time
-from .platform import is_process_alive, process_identity, spawn_detached, with_exit_code
+from .platform import (
+    available_memory_percent,
+    exclusive_lock,
+    is_process_alive,
+    process_identity,
+    spawn_detached,
+    with_exit_code,
+)
 from .registry import (
     STATUS_DONE,
     STATUS_FAILED,
@@ -66,11 +73,6 @@ DEFAULT_MIN_FREE_MEMORY_PERCENT = 10.0
 MEMORY_SETTLE_SECONDS = 5.0
 RESULTS_SIZE_CACHE: dict[str, dict[str, float | None]] = {}
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - fallback for non-POSIX platforms
-    fcntl = None
-
 
 def _default_adapter() -> SolverAdapter:
     from .solvers import get_solver_adapter
@@ -85,17 +87,8 @@ def launch_lock(runs_dir: Path) -> Iterator[None]:
         with LAUNCH_THREAD_LOCK:
             yield
         return
-    lock_path = runs_dir / LAUNCH_LOCKFILE
-    with LAUNCH_THREAD_LOCK:
-        handle = lock_path.open("a+")
-        try:
-            if fcntl:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            yield
-        finally:
-            if fcntl:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            handle.close()
+    with LAUNCH_THREAD_LOCK, exclusive_lock(runs_dir / LAUNCH_LOCKFILE):
+        yield
 
 
 @dataclass(frozen=True)
@@ -725,15 +718,6 @@ def _count_running_cases(runs_dir: Path, adapter: SolverAdapter) -> int:
     return len(still_running)
 
 
-def _available_memory_percent() -> float | None:
-    """Share of the RAM available for new processes, or None without procfs (non-Linux)."""
-    try:
-        fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines())
-        return 100.0 * int(fields["MemAvailable"].split()[0]) / int(fields["MemTotal"].split()[0])
-    except (OSError, KeyError, ValueError, ZeroDivisionError):
-        return None
-
-
 def _min_free_memory_percent() -> float:
     try:
         return max(0.0, float(os.environ.get(MIN_FREE_MEMORY_ENV, DEFAULT_MIN_FREE_MEMORY_PERCENT)))
@@ -743,7 +727,7 @@ def _min_free_memory_percent() -> float:
 
 def _memory_is_low(factor: float = 1.0) -> bool:
     threshold = _min_free_memory_percent() * factor
-    available = _available_memory_percent() if threshold else None
+    available = available_memory_percent() if threshold else None
     return available is not None and available < threshold
 
 

@@ -1,7 +1,8 @@
-"""Real processes through csauto.platform: the exit-code wrapper, liveness and stopping, on the running OS."""
+"""csauto.platform on the running OS, with real processes and files: runs, locks, links, memory."""
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -10,8 +11,14 @@ import pytest
 
 from csauto.platform import (
     IS_WINDOWS,
+    available_memory_percent,
+    exclusive_lock,
+    is_dir_link,
     is_process_alive,
+    link_dir,
     process_identity,
+    remove_dir_link,
+    replace_file,
     spawn_detached,
     terminate_tree,
     with_exit_code,
@@ -88,3 +95,55 @@ def test_an_unknown_pid_is_dead() -> None:
     pid = proc.pid
     del proc  # releases our handle on Windows, so the PID really is gone
     assert _wait_dead(pid)
+
+
+def test_exclusive_lock_serializes_processes(tmp_path: Path) -> None:
+    """A second process waits for the lock instead of entering the critical section at once."""
+    lock = tmp_path / "registry.json.lock"
+    marker = tmp_path / "entered"
+    script = (
+        "import sys; from pathlib import Path; from csauto.platform import exclusive_lock;"
+        f"lock = exclusive_lock(Path({str(lock)!r})); lock.__enter__();"
+        f"Path({str(marker)!r}).write_text('x'); lock.__exit__(None, None, None)"
+    )
+    root = Path(__file__).resolve().parents[2]
+    with exclusive_lock(lock):
+        proc = subprocess.Popen([sys.executable, "-c", script], cwd=root)
+        time.sleep(1.0)
+        assert not marker.exists(), "the other process entered while the lock was held"
+    proc.wait(timeout=30)
+    assert marker.exists()
+
+
+def test_replace_file_replaces_the_target(tmp_path: Path) -> None:
+    source, target = tmp_path / "new.json", tmp_path / "registry.json"
+    source.write_text("new", encoding="utf-8")
+    target.write_text("old", encoding="utf-8")
+    replace_file(source, target)
+    assert target.read_text(encoding="utf-8") == "new"
+    assert not source.exists()
+
+
+def test_available_memory_is_a_share_when_known() -> None:
+    share = available_memory_percent()
+    assert share is None or 0.0 < share <= 100.0
+    if sys.platform in ("linux", "win32"):
+        assert share is not None
+
+
+def test_a_dir_link_is_made_and_removed_without_touching_its_target(tmp_path: Path) -> None:
+    """A symbolic link, or on Windows without the privilege a junction: removing it keeps the meshes."""
+    target = tmp_path / "MESH"
+    target.mkdir()
+    (target / "mesh.med").write_text("mesh", encoding="utf-8")
+    link = tmp_path / "RUNS" / "MESH"
+    link.parent.mkdir()
+
+    link_dir(link, target)
+    assert is_dir_link(link)
+    assert not is_dir_link(target)
+    assert (link / "mesh.med").read_text(encoding="utf-8") == "mesh"
+
+    remove_dir_link(link)
+    assert not link.exists() and not is_dir_link(link)
+    assert (target / "mesh.med").read_text(encoding="utf-8") == "mesh"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from csauto.platform import terminate_tree
+from csauto.platform import IS_WINDOWS, terminate_tree
 from csauto.registry import (
     STATUS_DONE,
     STATUS_FAILED,
@@ -60,6 +60,7 @@ def test_run_cases_updates_registry(monkeypatch, runs_dir: Path, case_factory) -
     assert (case_dir / ".csauto.history.jsonl").is_file()
 
 
+@pytest.mark.symlink
 def test_run_cases_docker_rejects_broken_mesh_symlink(monkeypatch, runs_dir: Path, case_factory) -> None:
     case_factory(runs_dir, "case0001")
     (runs_dir / "MESH").symlink_to(runs_dir.parent / "gone", target_is_directory=True)
@@ -735,6 +736,7 @@ def test_run_cases_releases_slot_when_running_case_has_dead_pid(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
 def test_terminate_tree_sends_sigterm_then_returns_if_dead(monkeypatch) -> None:
     signals_sent: list[tuple[int, int]] = []
 
@@ -752,6 +754,7 @@ def test_terminate_tree_sends_sigterm_then_returns_if_dead(monkeypatch) -> None:
     assert signals_sent[0] == (42, signal.SIGTERM)
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
 def test_terminate_tree_escalates_to_sigkill_after_grace(monkeypatch) -> None:
     import signal
 
@@ -772,6 +775,7 @@ def test_terminate_tree_escalates_to_sigkill_after_grace(monkeypatch) -> None:
     assert len(sigkill_calls) >= 1
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
 def test_terminate_tree_returns_immediately_on_process_not_found(monkeypatch) -> None:
     def fake_killpg(_pid, _sig):
         raise ProcessLookupError()
@@ -782,6 +786,7 @@ def test_terminate_tree_returns_immediately_on_process_not_found(monkeypatch) ->
     terminate_tree(99999, grace=0.5)
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
 def test_terminate_tree_falls_back_to_kill_on_permission_error(monkeypatch) -> None:
     import signal
 
@@ -1265,7 +1270,7 @@ def test_launch_slot_waits_for_memory_only_while_cases_run(monkeypatch: pytest.M
     available = iter([5.0, 5.0, 50.0])
     sleeps: list[float] = []
     monkeypatch.setattr(runner, "_count_running_cases", lambda *_args: running["count"])
-    monkeypatch.setattr(runner, "_available_memory_percent", lambda: next(available))
+    monkeypatch.setattr(runner, "available_memory_percent", lambda: next(available))
     monkeypatch.setattr(runner.time, "sleep", sleeps.append)
     monkeypatch.delenv(runner.MIN_FREE_MEMORY_ENV, raising=False)
 
@@ -1273,7 +1278,7 @@ def test_launch_slot_waits_for_memory_only_while_cases_run(monkeypatch: pytest.M
     assert len(sleeps) == 2  # two checks under the 10% threshold, then enough memory
 
     running["count"] = 0  # nothing of ours running: low memory is not ours to fix
-    monkeypatch.setattr(runner, "_available_memory_percent", lambda: 1.0)
+    monkeypatch.setattr(runner, "available_memory_percent", lambda: 1.0)
     runner._wait_for_launch_slot(tmp_path, 4, adapter)
     assert len(sleeps) == 2
 

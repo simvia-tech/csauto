@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .docker import build_gui_command, build_run_command
+from .platform import is_dir_link
 
 if TYPE_CHECKING:
     from .solvers.base import SolverAdapter
@@ -187,7 +188,7 @@ def shared_dir_symlink_mounts(
     resolved_runs_dir = runs_dir.resolve()
     for name in shared_dirs:
         shared_dir = runs_dir / name
-        if not shared_dir.is_symlink():
+        if not is_dir_link(shared_dir):
             continue
         target = shared_dir.resolve()
         if target == resolved_runs_dir or resolved_runs_dir in target.parents:

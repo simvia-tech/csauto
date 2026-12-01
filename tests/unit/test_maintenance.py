@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from csauto.maintenance import cleanup_runs, run_doctor
+from csauto.platform import IS_WINDOWS
 
 
 def _make_runs_dir(tmp_path: Path) -> Path:
@@ -122,6 +123,7 @@ def test_run_doctor_runtime_singularity_explicit_executable_bin_ok(
     assert _has_item(items, "ok", f"singularity binary: {singularity_bin}")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="Windows files have no execute permission bit")
 def test_run_doctor_runtime_singularity_explicit_non_exec_bin_fails(
     tmp_path: Path,
 ) -> None:
@@ -249,6 +251,7 @@ def test_run_doctor_runtime_native_explicit_executable_bin_ok(tmp_path: Path) ->
     assert _has_item(items, "ok", f"code_saturne binary: {solver_bin}")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="Windows files have no execute permission bit")
 def test_run_doctor_runtime_native_explicit_non_exec_bin_fails(tmp_path: Path) -> None:
     runs_dir = _make_runs_dir(tmp_path)
     _add_case(runs_dir, "case0001")
@@ -370,6 +373,7 @@ def test_run_doctor_runtime_auto_detects_singularity_only(
     assert _has_item(items, "ok", "available runtimes: singularity")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="GUIs need no X display on Windows")
 def test_run_doctor_display_warns_when_unset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runs_dir = _make_runs_dir(tmp_path)
     _add_case(runs_dir, "case0001")
@@ -379,6 +383,7 @@ def test_run_doctor_display_warns_when_unset(tmp_path: Path, monkeypatch: pytest
     assert _has_item(items, "warn", "DISPLAY not set (GUI unavailable)")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="GUIs need no X display on Windows")
 def test_run_doctor_display_ok_when_socket_present(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runs_dir = _make_runs_dir(tmp_path)
     _add_case(runs_dir, "case0001")
@@ -396,6 +401,7 @@ def test_run_doctor_display_ok_when_socket_present(tmp_path: Path, monkeypatch: 
     assert _has_item(items, "ok", "DISPLAY=:0")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="GUIs need no X display on Windows")
 def test_run_doctor_display_warns_when_socket_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runs_dir = _make_runs_dir(tmp_path)
     _add_case(runs_dir, "case0001")
@@ -452,6 +458,7 @@ def test_run_doctor_explicit_runtime_overrides_legacy_require_docker(
     assert not _has_item(items, "fail", "docker not found in PATH")
 
 
+@pytest.mark.symlink
 def test_cleanup_runs_unlinks_symlink_without_following_target(tmp_path: Path) -> None:
     """Fix 10: a symlink inside RESU must be removed (unlinked) during cleanup,
     not followed — the target directory and its contents must survive."""

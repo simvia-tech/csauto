@@ -1,9 +1,9 @@
-"""Operating-system specific process handling: starting, watching and stopping runs.
+"""Operating-system specific code: runs (start, watch, stop), file locks, memory, GUI display.
 
 Everything that differs between POSIX and Windows lives here, so the rest of
-csauto never tests `sys.platform` itself. POSIX relies on sessions, signals
-and procfs; Windows on process groups, the Win32 process API (through ctypes,
-to keep the core free of third-party dependencies) and `taskkill`.
+csauto never tests `sys.platform` itself. POSIX relies on sessions, signals,
+flock and procfs; Windows on process groups, the Win32 API (through ctypes,
+to keep the core free of third-party dependencies), msvcrt locks and `taskkill`.
 """
 
 from __future__ import annotations
@@ -11,14 +11,19 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
+import stat
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 IS_WINDOWS = sys.platform == "win32"
+# Solver GUIs reach the screen through an X server (DISPLAY) everywhere but on
+# Windows, where they open their window directly and scale to the display.
+GUI_NEEDS_X_DISPLAY = not IS_WINDOWS
 
 _EXIT_WRAPPER = Path(__file__).with_name("_exitwrap.py")
 
@@ -52,6 +57,119 @@ def spawn_detached(command: Sequence[str], **popen_kwargs: Any) -> subprocess.Po
     except PermissionError:
         # The job forbids leaving it: start inside it rather than not at all.
         return subprocess.Popen(command, creationflags=flags, **popen_kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Files
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def exclusive_lock(lock_path: Path) -> Iterator[None]:
+    """Hold an exclusive lock on `lock_path` (created if missing) across processes, waiting for it.
+
+    POSIX: flock on the whole file. Windows: msvcrt lock on its first byte,
+    retried until free (msvcrt's own blocking mode gives up after 10 s).
+    """
+    with lock_path.open("a+") as handle:
+        if IS_WINDOWS:
+            import msvcrt
+
+            handle.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def replace_file(source: Path, target: Path, attempts: int = 20) -> None:
+    """os.replace, retried for a moment on Windows while another process has `target` open.
+
+    Windows refuses to replace a file that a reader (another csauto process
+    outside the lock, an antivirus, the search indexer) holds open, where POSIX
+    lets the reader keep the old file.
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if not IS_WINDOWS or attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
+def link_dir(link: Path, target: Path) -> None:
+    """Make `link` point to the directory `target`: a symbolic link, else on Windows a junction.
+
+    Windows only lets administrators and Developer Mode create symbolic links;
+    a junction needs no privilege and serves the same purpose for a local
+    directory. Raises OSError when neither can be made (the caller copies).
+    """
+    try:
+        link.symlink_to(target, target_is_directory=True)
+        return
+    except OSError:
+        if not IS_WINDOWS:
+            raise
+    proc = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        check=False,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    if proc.returncode != 0 or not _is_junction(link):
+        message = proc.stderr.decode(errors="replace").strip() or proc.stdout.decode(errors="replace").strip()
+        raise OSError(f"cannot link {link} to {target}: {message or f'mklink exit code {proc.returncode}'}")
+
+
+def is_dir_link(path: Path) -> bool:
+    """True for a symbolic link or a Windows junction, whether or not its target exists."""
+    return path.is_symlink() or _is_junction(path)
+
+
+def remove_dir_link(path: Path) -> None:
+    """Remove a link made by link_dir, never what it points to."""
+    if _is_junction(path):
+        os.rmdir(path)  # removes the junction itself, its target is left alone
+    else:
+        path.unlink()
+
+
+def _is_junction(path: Path) -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return getattr(info, "st_reparse_tag", None) == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
+def available_memory_percent() -> float | None:
+    """Share of the RAM available for new processes, or None when unknown (macOS)."""
+    if IS_WINDOWS:
+        return _win_available_memory_percent()
+    try:
+        fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines())
+        return 100.0 * int(fields["MemAvailable"].split()[0]) / int(fields["MemTotal"].split()[0])
+    except (OSError, KeyError, ValueError, ZeroDivisionError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -242,3 +360,27 @@ def _win_taskkill(pid: int) -> None:
             timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
+
+
+def _win_available_memory_percent() -> float | None:
+    import ctypes
+    from ctypes import wintypes
+
+    class MemoryStatusEx(ctypes.Structure):
+        _fields_ = (
+            ("dwLength", wintypes.DWORD),
+            ("dwMemoryLoad", wintypes.DWORD),
+            ("ullTotalPhys", ctypes.c_ulonglong),
+            ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong),
+            ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong),
+            ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+        )
+
+    status = MemoryStatusEx()
+    status.dwLength = ctypes.sizeof(MemoryStatusEx)
+    if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(status)) or not status.ullTotalPhys:
+        return None
+    return 100.0 * status.ullAvailPhys / status.ullTotalPhys

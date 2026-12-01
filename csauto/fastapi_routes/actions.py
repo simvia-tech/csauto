@@ -11,7 +11,7 @@ from ..control import control_case
 from ..execution import resolve_runtime
 from ..logs import find_case_file
 from ..maintenance import cleanup_runs
-from ..platform import spawn_detached
+from ..platform import GUI_NEEDS_X_DISPLAY, spawn_detached
 from ..registry import (
     STATUS_DONE,
     STATUS_FAILED,
@@ -421,7 +421,7 @@ def register_action_routes(app: Any, ctx: Any, components: dict[str, Any]) -> No
         ctx.require_auth(x_csauto_token, authorization)
         ctx.require_capability("gui")
         case_id, case_dir = ctx.validated_case_dir(payload.case)
-        if not os.environ.get("DISPLAY"):
+        if GUI_NEEDS_X_DISPLAY and not os.environ.get("DISPLAY"):
             raise ctx.http_exception_cls(status_code=500, detail="DISPLAY not set on server")
         try:
             runtime_selection = resolve_runtime(
@@ -435,9 +435,10 @@ def register_action_routes(app: Any, ctx: Any, components: dict[str, Any]) -> No
         except Exception as exc:
             raise ctx.http_exception_cls(status_code=500, detail=f"Runtime error: {exc}") from exc
         # The client reports its devicePixelRatio so the GUI matches the
-        # user's display scaling (WSLg/X11 default to 96dpi otherwise).
+        # user's display scaling (WSLg/X11 default to 96dpi otherwise). A GUI
+        # without X scales itself to its screen: a factor would scale it twice.
         gui_env: dict[str, str] = {}
-        if payload.scale is not None and 1.0 < payload.scale <= 4.0:
+        if GUI_NEEDS_X_DISPLAY and payload.scale is not None and 1.0 < payload.scale <= 4.0:
             gui_env["QT_SCALE_FACTOR"] = f"{payload.scale:.2f}"
         try:
             cmd = gui_command(ctx.adapter, case_dir, runtime_selection, gui_env)

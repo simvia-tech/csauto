@@ -17,9 +17,11 @@ from typing import Any
 
 from .doe import collect_template_variables
 from .execution import RUNTIME_DOCKER, RUNTIME_NATIVE, RUNTIME_SINGULARITY
+from .platform import link_dir
 from .registry import write_campaign_settings, write_campaign_solver
 from .solvers import available_solvers, get_solver_adapter
 from .solvers.base import SolverAdapter
+from .warn import warn
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 # Wheels carry the examples inside the package; a source checkout has them at the root.
@@ -182,7 +184,11 @@ def create_campaign(
         for shared_name in adapter.shared_dir_names:
             source = template.parent / shared_name
             if source.is_dir():
-                (target / shared_name).symlink_to(source.resolve(), target_is_directory=True)
+                try:
+                    link_dir(target / shared_name, source.resolve())
+                except OSError as exc:
+                    warn(f"Could not link {target / shared_name} -> {source.resolve()} ({exc}), copied it instead.")
+                    shutil.copytree(source, target / shared_name)
         _write_doe(target / "doe.csv", sorted(collect_template_variables(target / "TEMPLATE", adapter=adapter)))
 
     if chosen:

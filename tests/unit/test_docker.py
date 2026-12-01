@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from csauto.docker import campaign_label, read_container_id
 from csauto.execution import RuntimeSelection, build_runtime_gui_command, build_runtime_run_command
 from csauto.solvers import get_solver_adapter
@@ -135,6 +137,7 @@ def test_build_gui_command_injects_extra_env(tmp_path, monkeypatch) -> None:
     assert image_index < joined.index("gui ")
 
 
+@pytest.mark.symlink
 def test_build_run_command_mounts_symlinked_shared_dirs(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.delenv("DISPLAY", raising=False)
     runs_dir = tmp_path / "RUNS"
@@ -155,6 +158,7 @@ def test_build_run_command_mounts_symlinked_shared_dirs(monkeypatch, tmp_path: P
     assert f"{post.resolve()}:ro" not in joined
 
 
+@pytest.mark.symlink
 def test_build_gui_command_mounts_shared_dir_symlinks(monkeypatch, tmp_path: Path) -> None:
     """The GUI must see the same shared dirs as a run, or symlinked meshes break inside the container."""
     monkeypatch.delenv("DISPLAY", raising=False)

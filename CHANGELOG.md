@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Changed
 - Local runs (native, Docker, Apptainer) start through a small Python wrapper, run in isolated mode, that records the exit status in `.csauto.exitcode`, instead of `nohup sh -c`. Nothing changes for the user on Linux and macOS; it is the first step towards running native solvers on Windows, where neither `nohup` nor `sh` exist. Process handling (start, liveness, stop) now lives in `csauto/platform.py`, with a Windows implementation (process groups, Win32 API, `taskkill /T`)
 - A run's input is now empty instead of the terminal `csauto run` was started from
+- Shared folders (`MESH`, `POST`) are linked into a campaign with a directory junction on Windows when symbolic links are refused (they need Developer Mode or administrator rights), before falling back to a copy
+
+### Fixed
+- Windows: the result file paths returned by `GET /api/resu_files` use `/`, as the dashboard expects, instead of `\`
+- Windows: New Campaign from an existing case no longer fails when it cannot create symbolic links to the case's shared folders
+- Windows: the registry and launch locks now hold across processes (msvcrt), the registry is replaced again when a reader briefly holds it open, and the launch slot's free memory check works
+- Windows: opening the solver GUI is no longer refused for lack of `DISPLAY`, which only X servers need, and `csauto doctor` no longer warns about it; the dashboard's display scale is no longer applied on top of Windows' own scaling
 
 ## [1.2.0] - 2026-11-19
 

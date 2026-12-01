@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .pathutil import is_within_root
+from .platform import GUI_NEEDS_X_DISPLAY
 from .registry import STATUS_PENDING, STATUS_RUNNING, campaign_case_dirs, load_registry
 
 
@@ -160,7 +161,7 @@ def run_doctor(
         else:
             add("warn", f"no runtime found for {adapter.name} ({solver_bin_name}, docker, apptainer/singularity)")
 
-    if check_display and "gui" in adapter.capabilities:
+    if check_display and GUI_NEEDS_X_DISPLAY and "gui" in adapter.capabilities:
         display = os.environ.get("DISPLAY")
         if not display:
             add("warn", "DISPLAY not set (GUI unavailable)")

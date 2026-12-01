@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,29 @@ import pytest
 # module-level env var (not a fixture) so it's also inherited by the
 # `csauto serve` subprocesses tests spawn via subprocess.Popen(env=os.environ).
 os.environ["CSAUTO_TELEMETRY_DISABLED"] = "1"
+
+
+def _symlinks_supported() -> bool:
+    """Windows creates symbolic links only for administrators and in Developer Mode."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            Path(tmp, "link").symlink_to(tmp, target_is_directory=True)
+        except OSError:
+            return False
+    return True
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "symlink: creates symbolic links itself (skipped where the OS refuses them)")
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if _symlinks_supported():
+        return
+    skip = pytest.mark.skip(reason="this system refuses symbolic links (Windows without Developer Mode)")
+    for item in items:
+        if "symlink" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)

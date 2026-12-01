@@ -187,6 +187,7 @@ def test_build_singularity_slurm_script_uses_stage_solver_finalize(tmp_path: Pat
     assert str(case_dir.resolve()) in script
 
 
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_native_is_always_ok(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()
@@ -205,6 +206,7 @@ def test_check_shared_dir_symlinks_no_symlink_is_ok_for_containers(tmp_path: Pat
     check_shared_dir_symlinks(runs_dir, RUNTIME_SINGULARITY, ("MESH", "POST"))
 
 
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_inside_runs_dir_is_ok_for_containers(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     real_mesh = runs_dir / "_MESH_real"
@@ -215,6 +217,7 @@ def test_check_shared_dir_symlinks_inside_runs_dir_is_ok_for_containers(tmp_path
 
 
 @pytest.mark.parametrize("runtime", [RUNTIME_DOCKER, RUNTIME_SINGULARITY])
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_outside_runs_dir_is_ok_for_containers(tmp_path: Path, runtime: str) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()
@@ -226,6 +229,7 @@ def test_check_shared_dir_symlinks_outside_runs_dir_is_ok_for_containers(tmp_pat
 
 
 @pytest.mark.parametrize("runtime", [RUNTIME_DOCKER, RUNTIME_SINGULARITY])
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_raises_for_broken_symlink(tmp_path: Path, runtime: str) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()
@@ -235,6 +239,7 @@ def test_check_shared_dir_symlinks_raises_for_broken_symlink(tmp_path: Path, run
         check_shared_dir_symlinks(runs_dir, runtime, ("MESH", "POST"))
 
 
+@pytest.mark.symlink
 def test_shared_dir_symlink_mounts_lists_outside_targets(tmp_path: Path) -> None:
     from csauto.execution import shared_dir_symlink_mounts
 
@@ -253,6 +258,7 @@ def test_shared_dir_symlink_mounts_lists_outside_targets(tmp_path: Path) -> None
     assert (post.resolve(), False) in mounts
 
 
+@pytest.mark.symlink
 def test_shared_dir_symlink_mounts_ignores_real_dirs_and_internal_links(tmp_path: Path) -> None:
     from csauto.execution import shared_dir_symlink_mounts
 
@@ -265,6 +271,7 @@ def test_shared_dir_symlink_mounts_ignores_real_dirs_and_internal_links(tmp_path
     assert shared_dir_symlink_mounts(runs_dir, ("MESH", "POST"), {"MESH"}) == []
 
 
+@pytest.mark.symlink
 def test_build_runtime_run_command_singularity_binds_symlinked_shared_dirs(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     case_dir = runs_dir / "case0001"
@@ -285,6 +292,7 @@ def test_build_runtime_run_command_singularity_binds_symlinked_shared_dirs(tmp_p
     assert f"--bind {mesh.resolve()}:{mesh.resolve()}:ro" in joined
 
 
+@pytest.mark.symlink
 def test_build_singularity_slurm_script_binds_symlinked_shared_dirs(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     case_dir = runs_dir / "case0001"
@@ -305,6 +313,7 @@ def test_build_singularity_slurm_script_binds_symlinked_shared_dirs(tmp_path: Pa
     assert f"--bind {mesh.resolve()}:{mesh.resolve()}:ro" in script
 
 
+@pytest.mark.symlink
 def test_build_runtime_gui_command_singularity_mounts_shared_dir_symlinks(tmp_path: Path, monkeypatch) -> None:
     """The GUI must see the same shared dirs as a run, or symlinked meshes break inside the container."""
     monkeypatch.delenv("DISPLAY", raising=False)
@@ -331,6 +340,7 @@ def test_build_runtime_gui_command_singularity_mounts_shared_dir_symlinks(tmp_pa
     assert f"{post.resolve()}:{post.resolve()}" in cmd
 
 
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_refuses_targets_under_the_container_root(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()

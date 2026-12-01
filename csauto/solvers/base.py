@@ -506,7 +506,7 @@ class SolverAdapter(ABC):
                 continue
             for path in entries:
                 if path.is_file():
-                    files.append(str(path.relative_to(case_dir)))
+                    files.append(path.relative_to(case_dir).as_posix())
                     if len(files) >= limit:
                         return files
         return files
