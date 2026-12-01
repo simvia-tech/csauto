@@ -57,6 +57,7 @@ async function registeredWindowsPythons(output: vscode.OutputChannel): Promise<s
     }
   }
   // Only absolute paths to existing files: a relative value would be looked up on PATH instead.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- probing interpreter paths is the point
   const usable = found.filter((entry) => path.isAbsolute(entry.exe) && fs.existsSync(entry.exe) && fs.statSync(entry.exe).isFile());
   usable.sort((a, b) => (b.version[0] ?? 0) - (a.version[0] ?? 0) || (b.version[1] ?? 0) - (a.version[1] ?? 0));
   if (usable.length) {
@@ -245,6 +246,7 @@ export class RuntimeManager {
       ["python3", []],
     ];
     for (const [command, prefix] of candidates) {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- probing interpreter paths is the point
       if (path.isAbsolute(command) && !fs.existsSync(command)) {
         continue;
       }
