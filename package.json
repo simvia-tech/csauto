@@ -476,7 +476,7 @@
     "@types/node": "^26.6.4",
     "@types/vscode": "~1.90.0",
     "esbuild": "^0.28.2",
-    "npm-run-all2": "^8.0.4",
+    "npm-run-all2": "^9.1.0",
     "svelte": "^5.57.2",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
