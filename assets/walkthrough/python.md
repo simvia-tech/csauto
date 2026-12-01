@@ -13,6 +13,6 @@ If it is missing or older than 3.11:
 - **macOS:** `brew install python@3.13`, or the installer from [python.org](https://www.python.org/downloads/).
 - **A cluster:** look for a module, for example `module avail python`, then `module load python/3.12`.
 
-On Windows, use csauto from [WSL](https://learn.microsoft.com/windows/wsl/install) or a remote Linux machine: open the folder there and Python is needed on that side.
+- **Windows:** the installer from [python.org](https://www.python.org/downloads/), or `winget install -e --id Python.Python.3.13` in a terminal. csauto finds it through the `py` launcher, without any PATH setting. In a WSL window or on a remote machine, Python is needed on that side instead.
 
 Using a module or a conda environment? Point the `csauto.pythonPath` setting to an interpreter that has csauto installed (the wheel from the [releases page](https://github.com/simvia-tech/csauto/releases), with `pip install "csauto-<version>-py3-none-any.whl[web]"`), and csauto skips its own environment.

@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 import pytest
 
 from csauto.fastapi_app import _DIST_DIR
+from csauto.platform import IS_WINDOWS
 
 
 def _reserve_local_port() -> int:
@@ -308,6 +309,7 @@ def test_fastapi_server_cleanup_and_kill_error_paths(fastapi_server_env) -> None
     assert payload["detail"] == "case0001: No PID, container_id or job_id for case0001"
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="GUIs need no X display on Windows")
 def test_fastapi_server_open_gui_without_display_returns_500(fastapi_server_env) -> None:
     base_url, _case_dir, _proc = fastapi_server_env
 

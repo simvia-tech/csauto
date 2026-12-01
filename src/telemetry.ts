@@ -52,5 +52,5 @@ export function sendTelemetry(python: string | undefined, eventType: number, ok 
   if (!ok) {
     args.push("--failed");
   }
-  execFile(python, args, () => {});
+  execFile(python, args, { windowsHide: true }, () => {});
 }

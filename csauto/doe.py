@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .platform import is_dir_link, link_dir, remove_dir_link
 from .registry import (
     DOE_ROW_FILENAME,
     STATUS_PREPARED,
@@ -201,13 +202,13 @@ def _copy_shared_dir(parent_dir: Path, name: str, source_dir: Path, mesh_mode: s
     if not source_dir.is_dir():
         return  # Shared folders are optional: a case may keep its mesh in its own folder.
     resolved_source = source_dir.resolve()
-    if dest_dir.exists() or dest_dir.is_symlink():
-        if dest_dir.is_symlink():
+    if dest_dir.exists() or is_dir_link(dest_dir):
+        if is_dir_link(dest_dir):
             try:
                 if dest_dir.resolve() == resolved_source:
                     if mesh_mode == "symlink":
                         return
-                    dest_dir.unlink()
+                    remove_dir_link(dest_dir)
                 else:
                     raise OSError("symlink points to a different target")
             except OSError:
@@ -224,10 +225,10 @@ def _copy_shared_dir(parent_dir: Path, name: str, source_dir: Path, mesh_mode: s
 
     if mesh_mode == "symlink":
         try:
-            dest_dir.symlink_to(resolved_source, target_is_directory=True)
+            link_dir(dest_dir, resolved_source)
             return
         except OSError as exc:
-            warn(f"Could not symlink {dest_dir} -> {resolved_source} ({exc}), falling back to copy.")
+            warn(f"Could not link {dest_dir} -> {resolved_source} ({exc}), falling back to copy.")
 
     try:
         shutil.copytree(source_dir, dest_dir)

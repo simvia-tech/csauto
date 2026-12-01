@@ -3,8 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from conftest import make_fake_program
 
 from csauto.maintenance import cleanup_runs, run_doctor
+from csauto.platform import IS_WINDOWS
 
 
 def _make_runs_dir(tmp_path: Path) -> Path:
@@ -29,11 +31,16 @@ def _has_item(items: list, level: str, text: str) -> bool:
 
 def _patch_which(monkeypatch: pytest.MonkeyPatch, mapping: dict[str, str]) -> None:
     monkeypatch.setattr("csauto.maintenance.shutil.which", lambda name: mapping.get(name))
+    # Nor any installation folder of this machine (a code_saturne installed on a Windows test machine).
+    monkeypatch.setattr("csauto.solvers.code_saturne.CodeSaturneAdapter.native_bin_candidates", lambda self: [])
 
 
 def _make_binary(path: Path, executable: bool = True) -> Path:
+    """An executable fake (a batch file on Windows), or a file nothing can start."""
+    if executable:
+        return make_fake_program(path)
     path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    path.chmod(0o755 if executable else 0o644)
+    path.chmod(0o644)
     return path
 
 
@@ -122,6 +129,7 @@ def test_run_doctor_runtime_singularity_explicit_executable_bin_ok(
     assert _has_item(items, "ok", f"singularity binary: {singularity_bin}")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="Windows files have no execute permission bit")
 def test_run_doctor_runtime_singularity_explicit_non_exec_bin_fails(
     tmp_path: Path,
 ) -> None:
@@ -285,6 +293,25 @@ def test_run_doctor_runtime_native_falls_back_to_path(tmp_path: Path, monkeypatc
     assert _has_item(items, "ok", "code_saturne found in PATH")
 
 
+def test_run_doctor_runtime_native_finds_an_installation_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs_dir = _make_runs_dir(tmp_path)
+    _add_case(runs_dir, "case0001")
+    _patch_which(monkeypatch, {})
+    installed = tmp_path / "code_saturne" / "9.0.2" / "bin" / "code_saturne.bat"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("@echo off\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "csauto.solvers.code_saturne.CodeSaturneAdapter.native_bin_candidates", lambda self: [installed]
+    )
+
+    items = run_doctor(runs_dir, runtime="native", check_display=False)
+    assert _has_item(items, "ok", f"code_saturne found: {installed}")
+    items = run_doctor(runs_dir, runtime="auto", check_display=False)
+    assert _has_item(items, "ok", "available runtimes: native")
+
+
 def test_run_doctor_runtime_native_fails_without_bin_or_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -370,6 +397,7 @@ def test_run_doctor_runtime_auto_detects_singularity_only(
     assert _has_item(items, "ok", "available runtimes: singularity")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="GUIs need no X display on Windows")
 def test_run_doctor_display_warns_when_unset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runs_dir = _make_runs_dir(tmp_path)
     _add_case(runs_dir, "case0001")
@@ -379,6 +407,7 @@ def test_run_doctor_display_warns_when_unset(tmp_path: Path, monkeypatch: pytest
     assert _has_item(items, "warn", "DISPLAY not set (GUI unavailable)")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="GUIs need no X display on Windows")
 def test_run_doctor_display_ok_when_socket_present(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runs_dir = _make_runs_dir(tmp_path)
     _add_case(runs_dir, "case0001")
@@ -396,6 +425,7 @@ def test_run_doctor_display_ok_when_socket_present(tmp_path: Path, monkeypatch: 
     assert _has_item(items, "ok", "DISPLAY=:0")
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="GUIs need no X display on Windows")
 def test_run_doctor_display_warns_when_socket_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runs_dir = _make_runs_dir(tmp_path)
     _add_case(runs_dir, "case0001")
@@ -452,6 +482,7 @@ def test_run_doctor_explicit_runtime_overrides_legacy_require_docker(
     assert not _has_item(items, "fail", "docker not found in PATH")
 
 
+@pytest.mark.symlink
 def test_cleanup_runs_unlinks_symlink_without_following_target(tmp_path: Path) -> None:
     """Fix 10: a symlink inside RESU must be removed (unlinked) during cleanup,
     not followed — the target directory and its contents must survive."""

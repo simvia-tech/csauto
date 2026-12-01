@@ -242,6 +242,7 @@ Optional, with their default:
 | `supported_runtimes` | native, docker and singularity |
 | `container_root` | `"/csauto"` |
 | `container_setup` | none |
+| `native_bin_candidates()` | none: installations outside PATH, best first, where the native runtime looks after a PATH lookup of `native_bin_name` (code_saturne: its Windows installer's folders, newest version first) |
 | `shared_dir_names`, `readonly_shared_dir_names` | none: folders next to `TEMPLATE` shared by every case (code_saturne: `MESH`, `POST`), reached as `../MESH` from a case |
 | `template_input_names` | none: files never rendered |
 | `tail_file_names` | `csauto.stdout`, `csauto.stderr` |

@@ -41,7 +41,7 @@ export function describeSolverSetup(config: CampaignConfig, solver: SolverInfo |
 
 function run(command: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(command, args, { maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) =>
+    execFile(command, args, { maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) =>
       resolve({ ok: !error, stdout, stderr }),
     );
   });
@@ -269,12 +269,14 @@ export async function pickSolverSetup(
   if (runtime === "native") {
     const items: Choice<"path" | "browse">[] = [];
     if (solver.found_runtimes.includes("native")) {
-      items.push({ label: `$(terminal) ${solver.native_bin_name} found in PATH`, value: "path" });
+      const where = solver.native_bin_in_path ? "in PATH" : solver.native_bin_path;
+      items.push({ label: `$(terminal) ${solver.native_bin_name} found ${solver.native_bin_in_path ? where : `at ${where}`}`, value: "path" });
     }
     items.push({ label: "$(folder-opened) Choose the executable…", value: "browse" });
     const how = (await vscode.window.showQuickPick(items, { title, placeHolder: `Which ${solver.native_bin_name}?`, ignoreFocusOut: true }))?.value;
     if (how === "path") {
-      return { runtime, solver_bin: undefined };
+      // Found outside PATH: keep that installation in csauto.toml rather than finding it again at each run.
+      return { runtime, solver_bin: solver.native_bin_in_path ? undefined : solver.native_bin_path };
     }
     if (how === "browse") {
       const chosen = await vscode.window.showOpenDialog({ title: `Choose ${solver.native_bin_name}`, canSelectMany: false });

@@ -12,6 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .platform import exclusive_lock, replace_file
+
 STATUS_PREPARED = "PREPARED"
 STATUS_PENDING = "PENDING"
 STATUS_RUNNING = "RUNNING"
@@ -27,11 +29,6 @@ HISTORY_FILENAME = ".csauto.history.jsonl"
 CAMPAIGN_FILENAME = "campaign.json"
 DOE_ROW_FILENAME = "doe_row.csv"
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - fallback for non-POSIX platforms
-    fcntl = None
-
 
 @contextmanager
 def registry_lock(runs_dir: Path) -> Iterable[None]:
@@ -40,17 +37,8 @@ def registry_lock(runs_dir: Path) -> Iterable[None]:
         with REGISTRY_THREAD_LOCK:
             yield
         return
-    lock_path = runs_dir / REGISTRY_LOCKFILE
-    with REGISTRY_THREAD_LOCK:
-        handle = lock_path.open("a+")
-        try:
-            if fcntl:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            yield
-        finally:
-            if fcntl:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            handle.close()
+    with REGISTRY_THREAD_LOCK, exclusive_lock(runs_dir / REGISTRY_LOCKFILE):
+        yield
 
 
 def _load_registry_unlocked(runs_dir: Path) -> dict[str, dict[str, Any]]:
@@ -86,7 +74,7 @@ def _save_registry_unlocked(runs_dir: Path, registry: Mapping[str, Any]) -> None
             handle.flush()
             os.fsync(handle.fileno())
             tmp_path = Path(handle.name)
-        os.replace(tmp_path, registry_path)
+        replace_file(tmp_path, registry_path)
     finally:
         if tmp_path and tmp_path.exists():
             with suppress(OSError):

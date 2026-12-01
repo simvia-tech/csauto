@@ -26,7 +26,7 @@ export function runDoctor(
   output: vscode.OutputChannel,
 ): Promise<DoctorResult> {
   return new Promise((resolve) => {
-    execFile(python, ["-m", "csauto", "doctor", runsDir], { cwd, env: { ...process.env, ...telemetryEnv() }, maxBuffer: 4 * 1024 * 1024 }, (_error, stdout, stderr) => {
+    execFile(python, ["-m", "csauto", "doctor", runsDir], { cwd, env: { ...process.env, ...telemetryEnv() }, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (_error, stdout, stderr) => {
       const text = `${stdout}\n${stderr}`.trim();
       if (text) {
         output.appendLine("[csauto] doctor:");

@@ -11,7 +11,7 @@ npm ci
 npm run package
 npm run bundle
 export CSAUTO_SKIP_PREPUBLISH=1
-for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64; do
     bash scripts/bundle-deps.sh "$target"
     npx --yes @vscode/vsce package --target "$target"
 done

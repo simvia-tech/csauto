@@ -12,8 +12,9 @@ from .docker import find_container_id_for_case, read_container_id, terminate_con
 from .execution import RUNTIME_DOCKER
 from .logs import find_case_file, read_tail_lines
 from .pathutil import is_within_root
+from .platform import is_process_alive, terminate_tree
 from .registry import append_history, load_registry, registry_transaction, timestamp_now, update_case
-from .runner import final_outcome, is_process_alive, terminate_pid
+from .runner import final_outcome
 
 DEFAULT_JOB_ID_PATTERNS = (
     re.compile(r"submitted\s+batch\s+job\s+(?P<id>[A-Za-z0-9_.:\-\[\]]+)", re.IGNORECASE),
@@ -365,7 +366,7 @@ def kill_case(
         except (TypeError, ValueError) as exc:
             raise ValueError(f"Invalid PID for {case_id}") from exc
         if is_process_alive(pid_int, identity=pid_identity):
-            terminate_pid(pid_int)
+            terminate_tree(pid_int)
             pid_alive = True
             details["pid_killed"] = True
 

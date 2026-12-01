@@ -17,10 +17,8 @@ from csauto.execution import (
 from csauto.solvers.code_saturne import CodeSaturneAdapter
 
 
-def test_resolve_runtime_auto_prefers_solver_bin(tmp_path: Path, monkeypatch) -> None:
-    saturne = tmp_path / "code_saturne"
-    saturne.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    saturne.chmod(0o755)
+def test_resolve_runtime_auto_prefers_solver_bin(tmp_path: Path, monkeypatch, fake_program) -> None:
+    saturne = fake_program(tmp_path / "code_saturne")
     monkeypatch.setattr("csauto.execution.shutil.which", lambda name: "/bin/docker" if name == "docker" else None)
 
     selection = resolve_runtime(
@@ -58,7 +56,7 @@ def test_build_runtime_run_command_native(tmp_path: Path) -> None:
     )
     cmd = build_runtime_run_command(case_dir, nprocs=4, nt=2, selection=selection)
     # Every runtime starts inside the case folder, so the case is ".".
-    assert cmd[:5] == ["nohup", "/opt/code_saturne/bin/code_saturne", "run", "--case", "."]
+    assert cmd[:4] == ["/opt/code_saturne/bin/code_saturne", "run", "--case", "."]
     assert "-n" in cmd and cmd[cmd.index("-n") + 1] == "4"
     assert "--nt" in cmd and cmd[cmd.index("--nt") + 1] == "2"
 
@@ -98,7 +96,7 @@ def test_build_runtime_run_command_singularity_slurm_uses_cleanenv_and_env(tmp_p
         cleanenv=True,
         env_vars={"CS_MPIEXEC_OPTIONS": "--mca btl self,vader --bind-to none"},
     )
-    assert cmd[:2] == ["nohup", "/usr/bin/apptainer"]
+    assert cmd[:1] == ["/usr/bin/apptainer"]
     assert "--cleanenv" in cmd
     assert "--env" in cmd
     env_value = cmd[cmd.index("--env") + 1]
@@ -187,6 +185,7 @@ def test_build_singularity_slurm_script_uses_stage_solver_finalize(tmp_path: Pat
     assert str(case_dir.resolve()) in script
 
 
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_native_is_always_ok(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()
@@ -205,6 +204,7 @@ def test_check_shared_dir_symlinks_no_symlink_is_ok_for_containers(tmp_path: Pat
     check_shared_dir_symlinks(runs_dir, RUNTIME_SINGULARITY, ("MESH", "POST"))
 
 
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_inside_runs_dir_is_ok_for_containers(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     real_mesh = runs_dir / "_MESH_real"
@@ -215,6 +215,7 @@ def test_check_shared_dir_symlinks_inside_runs_dir_is_ok_for_containers(tmp_path
 
 
 @pytest.mark.parametrize("runtime", [RUNTIME_DOCKER, RUNTIME_SINGULARITY])
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_outside_runs_dir_is_ok_for_containers(tmp_path: Path, runtime: str) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()
@@ -226,6 +227,7 @@ def test_check_shared_dir_symlinks_outside_runs_dir_is_ok_for_containers(tmp_pat
 
 
 @pytest.mark.parametrize("runtime", [RUNTIME_DOCKER, RUNTIME_SINGULARITY])
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_raises_for_broken_symlink(tmp_path: Path, runtime: str) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()
@@ -235,6 +237,7 @@ def test_check_shared_dir_symlinks_raises_for_broken_symlink(tmp_path: Path, run
         check_shared_dir_symlinks(runs_dir, runtime, ("MESH", "POST"))
 
 
+@pytest.mark.symlink
 def test_shared_dir_symlink_mounts_lists_outside_targets(tmp_path: Path) -> None:
     from csauto.execution import shared_dir_symlink_mounts
 
@@ -253,6 +256,7 @@ def test_shared_dir_symlink_mounts_lists_outside_targets(tmp_path: Path) -> None
     assert (post.resolve(), False) in mounts
 
 
+@pytest.mark.symlink
 def test_shared_dir_symlink_mounts_ignores_real_dirs_and_internal_links(tmp_path: Path) -> None:
     from csauto.execution import shared_dir_symlink_mounts
 
@@ -265,6 +269,7 @@ def test_shared_dir_symlink_mounts_ignores_real_dirs_and_internal_links(tmp_path
     assert shared_dir_symlink_mounts(runs_dir, ("MESH", "POST"), {"MESH"}) == []
 
 
+@pytest.mark.symlink
 def test_build_runtime_run_command_singularity_binds_symlinked_shared_dirs(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     case_dir = runs_dir / "case0001"
@@ -285,6 +290,7 @@ def test_build_runtime_run_command_singularity_binds_symlinked_shared_dirs(tmp_p
     assert f"--bind {mesh.resolve()}:{mesh.resolve()}:ro" in joined
 
 
+@pytest.mark.symlink
 def test_build_singularity_slurm_script_binds_symlinked_shared_dirs(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     case_dir = runs_dir / "case0001"
@@ -305,6 +311,7 @@ def test_build_singularity_slurm_script_binds_symlinked_shared_dirs(tmp_path: Pa
     assert f"--bind {mesh.resolve()}:{mesh.resolve()}:ro" in script
 
 
+@pytest.mark.symlink
 def test_build_runtime_gui_command_singularity_mounts_shared_dir_symlinks(tmp_path: Path, monkeypatch) -> None:
     """The GUI must see the same shared dirs as a run, or symlinked meshes break inside the container."""
     monkeypatch.delenv("DISPLAY", raising=False)
@@ -331,6 +338,7 @@ def test_build_runtime_gui_command_singularity_mounts_shared_dir_symlinks(tmp_pa
     assert f"{post.resolve()}:{post.resolve()}" in cmd
 
 
+@pytest.mark.symlink
 def test_check_shared_dir_symlinks_refuses_targets_under_the_container_root(tmp_path: Path) -> None:
     runs_dir = tmp_path / "RUNS"
     runs_dir.mkdir()
@@ -340,3 +348,95 @@ def test_check_shared_dir_symlinks_refuses_targets_under_the_container_root(tmp_
     with pytest.raises(RuntimeError, match="collides with the campaign mount point"):
         check_shared_dir_symlinks(runs_dir, RUNTIME_DOCKER, ("MESH",), container_root=str(mesh.parent.resolve()))
     check_shared_dir_symlinks(runs_dir, RUNTIME_DOCKER, ("MESH",), container_root="/csauto")
+
+
+# ---------------------------------------------------------------------------
+# Finding the native solver (Windows installers do not touch PATH)
+# ---------------------------------------------------------------------------
+
+
+def _windows_install(root: Path, version: str) -> Path:
+    bin_dir = root / "Programs" / "code_saturne" / version / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "code_saturne").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    bat = bin_dir / "code_saturne.bat"
+    bat.write_text("@echo off\n", encoding="utf-8")
+    return bat
+
+
+def test_windows_program_prefers_the_batch_file_beside_a_script(tmp_path: Path, monkeypatch) -> None:
+    from csauto.platform import windows_program
+
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    bat = _windows_install(tmp_path, "9.0.2")
+    script = bat.with_suffix("")
+    assert windows_program(script) == bat
+    assert windows_program(bat) == bat
+    lonely = tmp_path / "run_tool"
+    lonely.write_text("", encoding="utf-8")
+    assert windows_program(lonely) is None
+
+
+def test_a_configured_script_resolves_to_its_batch_file_on_windows(tmp_path: Path, monkeypatch) -> None:
+    from csauto import execution
+
+    monkeypatch.setattr(execution, "IS_WINDOWS", True)
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    bat = _windows_install(tmp_path, "9.0.2")
+    adapter = CodeSaturneAdapter()
+    assert execution.resolve_solver_bin(str(bat.with_suffix("")), adapter) == str(bat.resolve())
+    lonely = tmp_path / "code_saturne"
+    lonely.write_text("", encoding="utf-8")
+    with pytest.raises(PermissionError, match="Not a program Windows can start"):
+        execution.resolve_solver_bin(str(lonely), adapter)
+
+
+def test_code_saturne_installations_are_listed_newest_first(tmp_path: Path, monkeypatch) -> None:
+    from csauto.solvers import code_saturne
+
+    monkeypatch.setattr(code_saturne, "IS_WINDOWS", True)
+    monkeypatch.setattr(code_saturne, "windows_uninstall_locations", lambda _prefix: [tmp_path / "custom"])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.delenv("ProgramFiles", raising=False)
+    for version in ("8.3.1", "9.0.10", "9.0.2"):
+        _windows_install(tmp_path, version)
+
+    candidates = CodeSaturneAdapter().native_bin_candidates()
+
+    assert candidates[0] == tmp_path / "custom" / "bin" / "code_saturne.bat"  # listed in "Installed apps"
+    assert [path.parent.parent.name for path in candidates[1:]] == ["9.0.10", "9.0.2", "8.3.1"]
+
+
+def test_a_newer_machine_wide_code_saturne_wins_over_an_older_per_user_one(tmp_path: Path, monkeypatch) -> None:
+    from csauto.solvers import code_saturne
+
+    monkeypatch.setattr(code_saturne, "IS_WINDOWS", True)
+    monkeypatch.setattr(code_saturne, "windows_uninstall_locations", lambda _prefix: [])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "user"))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "machine"))
+    _windows_install(tmp_path / "user", "9.0.2")
+    (tmp_path / "machine" / "code_saturne" / "9.1.0" / "bin").mkdir(parents=True)
+
+    candidates = CodeSaturneAdapter().native_bin_candidates()
+
+    assert [path.parent.parent.name for path in candidates] == ["9.1.0", "9.0.2"]
+
+
+def test_code_saturne_has_no_installation_folders_outside_windows(monkeypatch) -> None:
+    from csauto.solvers import code_saturne
+
+    monkeypatch.setattr(code_saturne, "IS_WINDOWS", False)
+    assert CodeSaturneAdapter().native_bin_candidates() == []
+
+
+def test_the_native_runtime_finds_an_installation_outside_path(tmp_path: Path, monkeypatch) -> None:
+    from csauto import execution
+
+    bat = _windows_install(tmp_path, "9.0.2")
+    adapter = CodeSaturneAdapter()
+    monkeypatch.setattr("csauto.execution.shutil.which", lambda _name: None)
+    monkeypatch.setattr(type(adapter), "native_bin_candidates", lambda self: [tmp_path / "missing.bat", bat])
+
+    assert execution.find_native_bin(adapter) == str(bat)
+    selection = execution.resolve_runtime(runtime="native", adapter=adapter)
+    assert selection.solver_bin == str(bat)

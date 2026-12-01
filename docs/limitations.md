@@ -11,6 +11,15 @@ and Recent Errors, and Restart for TELEMAC-2D and TELEMAC-3D cases; TELEMAC
 prints no equation residuals and has no live control actions (see
 [config.md](./config.md#opentelemac)).
 
+## Windows
+
+On Windows outside WSL (see [Installation](./installation.md#windows)):
+
+- Only the native runtime is supported, for code_saturne installed by its Windows installer. Run code_aster, the Docker and Apptainer runtimes and Slurm from WSL.
+- **Kill** stops a run and every process it started (MPI included) at once: Windows has no gentle termination signal for a console program. To stop a code_saturne run cleanly, with its results written, use the **stop** control action instead.
+- Shared folders (`MESH`, `POST`) are linked into `RUNS` with a directory junction when Windows refuses symbolic links (they need Developer Mode or administrator rights). Junctions only reach local drives: on a network drive, csauto copies the folder.
+- The VS Code command that installs a `csauto` command in your shell is not available: run `py -m csauto` from the extension's environment or from your own Python.
+
 ## Completion detection
 
 A run ends when its process or Slurm job is gone. Its status then comes from

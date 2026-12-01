@@ -188,7 +188,41 @@ is configured.
 **Cause**: `csauto doctor` warns that no X11 display is set; **Open GUI**
 (code_saturne) then fails with `DISPLAY not set on server`.
 
-**Fix**: configure X11 forwarding or avoid GUI launch on headless nodes.
+**Fix**: configure X11 forwarding or avoid GUI launch on headless nodes. On
+Windows outside WSL, the GUI needs no display setting and csauto does not check it.
+
+---
+
+### `Not a program Windows can start (no .exe, .bat or .cmd): ...`
+
+**Cause**: on Windows, `solver_bin` names a file Windows cannot run, such as
+code_saturne's Python launcher without extension with no `code_saturne.bat` beside it.
+
+**Fix**: point `solver_bin` to the installation's `bin\code_saturne.bat`, or
+remove `solver_bin` to let csauto find the installation by itself.
+
+---
+
+### `Invalid TOML in config file ...: Invalid hex value` (or another escape error)
+
+**Cause**: a Windows path written between double quotes in `csauto.toml`:
+TOML reads `\U`, `\A`... in `"C:\Users\..."` as escape sequences.
+
+**Fix**: write the path between single quotes, where backslashes stay as they
+are: `solver_bin = 'C:\Users\...\bin\code_saturne.bat'` (or double each backslash).
+
+---
+
+### `No Python >= 3.11 found` (VS Code extension on Windows)
+
+**Cause**: the extension found no Python 3.11 or newer through the `py`
+launcher, the registry or PATH. The `python` command of a fresh Windows only
+opens the Microsoft Store.
+
+**Fix**: install Python from [python.org](https://www.python.org/downloads/) or
+with `winget install -e --id Python.Python.3.13`, then run **csauto: Check What
+csauto Needs** again. To use an interpreter that already has csauto, set
+`csauto.pythonPath`.
 
 ---
 
@@ -232,11 +266,23 @@ code_aster), or the exit status in `.csauto.exitcode`.
 
 ---
 
+### csauto does nothing in VS Code (no csauto view, no output channel)
+
+**Cause**: the folder is open in Restricted Mode, where VS Code turns off
+extensions that run code. It happens when the folder was not trusted, for
+instance with a new VS Code profile.
+
+**Fix**: run **Workspaces: Manage Workspace Trust** and trust the folder.
+
+---
+
 ### Runtime not found (docker / code_saturne / run_aster / apptainer)
 
 1. Run `csauto doctor RUNS`: it will identify the exact failing check
 2. Verify the binary is in `PATH` or set the explicit path in `csauto.toml`:
-   - `solver_bin = "/path/to/code_saturne"` (or to `run_aster` for code_aster)
+   - `solver_bin = "/path/to/code_saturne"` (or to `run_aster` for code_aster;
+     on Windows, the installation's `bin\code_saturne.bat`, which csauto otherwise
+     finds under `%LOCALAPPDATA%\Programs\code_saturne`)
    - `singularity_bin = "/path/to/apptainer"`
    - `singularity_image = "/path/to/image.sif"`
    - `docker_image = "image:tag"` (optional, the solver's own image by default;

@@ -12,8 +12,29 @@ export interface CampaignConfig {
   singularity_image?: string;
 }
 
-const KEY_LINE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"/;
+// A top-level `key = "basic string"` or `key = 'literal string'` line (TOML).
+const KEY_LINE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/;
 const TABLE_LINE = /^\s*\[/;
+
+const ESCAPES: Record<string, string> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+
+/** The value of a TOML basic string, its escapes resolved. */
+function unescapeBasic(text: string): string {
+  return text.replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (whole, code: string) =>
+    code.length > 1 ? String.fromCodePoint(parseInt(code.slice(1), 16)) : (ESCAPES[code] ?? whole),
+  );
+}
+
+/**
+ * A string as TOML writes it: a literal string ('...', nothing escaped) when it holds backslashes,
+ * as Windows paths do, else a basic string with its quotes and backslashes escaped.
+ */
+function tomlString(value: string): string {
+  if (value.includes("\\") && !value.includes("'") && !/[\n\r]/.test(value)) {
+    return `'${value}'`;
+  }
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
 
 function configPath(root: string): string {
   return path.join(root, "csauto.toml");
@@ -34,7 +55,7 @@ export function readCampaignConfig(root: string): CampaignConfig {
     }
     const match = KEY_LINE.exec(line);
     if (match) {
-      config[match[1]] = match[2];
+      config[match[1]] = match[2] !== undefined ? unescapeBasic(match[2]) : match[3];
     }
   }
   config.solver_bin ??= config.saturne_bin;
@@ -64,7 +85,7 @@ export function writeCampaignConfig(root: string, changes: Partial<Record<keyof 
         topEnd -= 1;
       }
     } else if (index !== -1) {
-      lines[index] = `${key} = "${value}"`;
+      lines[index] = `${key} = ${tomlString(value)}`;
     } else {
       // After the last top-level key, so comments heading a [table] stay with it.
       let insertAt = 0;
@@ -73,7 +94,7 @@ export function writeCampaignConfig(root: string, changes: Partial<Record<keyof 
           insertAt = lineIndex + 1;
         }
       });
-      lines.splice(insertAt, 0, `${key} = "${value}"`);
+      lines.splice(insertAt, 0, `${key} = ${tomlString(value)}`);
       topEnd += 1;
     }
   }

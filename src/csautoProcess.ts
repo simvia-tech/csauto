@@ -17,7 +17,7 @@ export function runCsauto(
 ): Promise<CsautoResult> {
   return new Promise((resolve) => {
     output.appendLine(`[csauto] ${args.join(" ")}  (in ${cwd})`);
-    execFile(python, ["-m", "csauto", ...args], { cwd, env: { ...process.env, ...telemetryEnv() }, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(python, ["-m", "csauto", ...args], { cwd, env: { ...process.env, ...telemetryEnv() }, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
       if (stderr.trim()) {
         output.append(stderr);
       }
