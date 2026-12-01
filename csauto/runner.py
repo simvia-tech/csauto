@@ -489,13 +489,13 @@ def _launch_local(
     registry: dict[str, Any],
     base_update: dict[str, Any],
 ) -> None:
-    cmd = with_exit_code(cmd, EXIT_CODE_FILE)
     stdout_path = case_dir / "csauto.stdout"
     stderr_path = case_dir / "csauto.stderr"
     with ExitStack() as _fh:
         stdout_handle = _fh.enter_context(stdout_path.open("w", encoding="utf-8"))
         stderr_handle = _fh.enter_context(stderr_path.open("w", encoding="utf-8"))
         try:
+            cmd = with_exit_code(cmd, EXIT_CODE_FILE)
             print(f"Launching {case_id}: {' '.join(cmd)} &")
             proc = spawn_detached(cmd, cwd=case_dir, stdout=stdout_handle, stderr=stderr_handle)
         except (OSError, ValueError) as exc:
