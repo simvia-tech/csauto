@@ -45,6 +45,24 @@ These runs write their cases under `CSAUTO_DOCKER_TEST_DIR` (default
 `~/.cache/csauto-docker-tests`) instead of `tmp_path`, because Docker Desktop on
 WSL2 cannot mount `/tmp`.
 
+- `tests/integration/test_windows_solver.py` runs code_saturne natively on
+  Windows, installed by its Windows installer: a two-case MPI campaign, a kill
+  that must leave no `cs_solver.exe` behind, and a clean stop. It is opt-in, on
+  Windows only:
+
+```powershell
+$env:CSAUTO_WINDOWS_SOLVER_TESTS = "1"
+py -m pytest tests/integration/test_windows_solver.py -q
+```
+
+Set `CSAUTO_WINDOWS_SOLVER_BIN` to the `code_saturne.bat` of an installation
+csauto does not find by itself.
+
+- `tests/unit/test_platform.py` drives real processes, locks and links on the
+  running system. Tests that create symbolic links themselves carry the
+  `symlink` marker and are skipped where the system refuses them (Windows
+  without Developer Mode).
+
 ## Testing guidelines
 
 - test public APIs and public behavior

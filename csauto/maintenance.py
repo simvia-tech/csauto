@@ -7,7 +7,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .execution import find_native_bin, resolve_solver_bin
 from .pathutil import is_within_root
+from .platform import GUI_NEEDS_X_DISPLAY
 from .registry import STATUS_PENDING, STATUS_RUNNING, campaign_case_dirs, load_registry
 
 
@@ -136,19 +138,24 @@ def run_doctor(
     elif _rt in ("native",):
         _bin = solver_bin or ""
         if _bin:
-            _bin_path = Path(_bin).expanduser()
-            if _bin_path.is_file() and os.access(_bin_path, os.X_OK):
-                add("ok", f"{solver_bin_name} binary: {_bin_path}")
+            try:
+                _resolved = resolve_solver_bin(_bin, adapter)
+            except (OSError, ValueError):
+                _resolved = None
+            if _resolved:
+                add("ok", f"{solver_bin_name} binary: {Path(_bin).expanduser()}")
             else:
                 add("fail", f"{solver_bin_name} binary not found or not executable: {_bin}")
         elif shutil.which(solver_bin_name):
             add("ok", f"{solver_bin_name} found in PATH")
+        elif _found_bin := find_native_bin(adapter):
+            add("ok", f"{solver_bin_name} found: {_found_bin}")
         else:
             add("fail", f"{solver_bin_name} not found in PATH and solver_bin not configured")
     else:
         # auto or unknown: best-effort
         _found: list[str] = []
-        if shutil.which(solver_bin_name) or (solver_bin and Path(solver_bin).expanduser().is_file()):
+        if find_native_bin(adapter) or (solver_bin and Path(solver_bin).expanduser().is_file()):
             _found.append("native")
         if shutil.which("docker"):
             _found.append("docker")
@@ -160,7 +167,7 @@ def run_doctor(
         else:
             add("warn", f"no runtime found for {adapter.name} ({solver_bin_name}, docker, apptainer/singularity)")
 
-    if check_display and "gui" in adapter.capabilities:
+    if check_display and GUI_NEEDS_X_DISPLAY and "gui" in adapter.capabilities:
         display = os.environ.get("DISPLAY")
         if not display:
             add("warn", "DISPLAY not set (GUI unavailable)")

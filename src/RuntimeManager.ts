@@ -11,13 +11,14 @@ interface InstallSource {
   path: string;
 }
 
-function run(command: string, args: string[], output: vscode.OutputChannel): Promise<string> {
+/** Run a command and return its stdout; what it prints also goes to `output` when given. */
+function run(command: string, args: string[], output?: vscode.OutputChannel): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (stdout.trim()) {
+    execFile(command, args, { maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      if (output && stdout.trim()) {
         output.append(stdout);
       }
-      if (stderr.trim()) {
+      if (output && stderr.trim()) {
         output.append(stderr);
       }
       if (error) {
@@ -27,6 +28,41 @@ function run(command: string, args: string[], output: vscode.OutputChannel): Pro
       }
     });
   });
+}
+
+/**
+ * The interpreters Windows installers register (PEP 514: HKCU, then HKLM in its 64- and 32-bit views),
+ * newest version first. Empty when none is registered or `reg` fails.
+ */
+async function registeredWindowsPythons(output: vscode.OutputChannel): Promise<string[]> {
+  const found: { version: number[]; exe: string }[] = [];
+  for (const [hive, view] of [["HKCU", ""], ["HKLM", "/reg:64"], ["HKLM", "/reg:32"]]) {
+    let listing: string;
+    try {
+      const args = ["query", `${hive}\\Software\\Python\\PythonCore`, "/s", "/v", "ExecutablePath", ...(view ? [view] : [])];
+      listing = await run("reg", args);
+    } catch {
+      continue; // Nothing registered in this hive.
+    }
+    let version: number[] = [];
+    for (const line of listing.split(/\r?\n/)) {
+      const key = line.match(/\\PythonCore\\(\d+)\.(\d+)/);
+      if (key) {
+        version = [Number(key[1]), Number(key[2])];
+      }
+      const value = line.match(/^\s+ExecutablePath\s+REG_SZ\s+(.+?)\s*$/);
+      if (value && !found.some((entry) => entry.exe === value[1])) {
+        found.push({ version, exe: value[1] });
+      }
+    }
+  }
+  // Only absolute paths to existing files: a relative value would be looked up on PATH instead.
+  const usable = found.filter((entry) => path.isAbsolute(entry.exe) && fs.existsSync(entry.exe) && fs.statSync(entry.exe).isFile());
+  usable.sort((a, b) => (b.version[0] ?? 0) - (a.version[0] ?? 0) || (b.version[1] ?? 0) - (a.version[1] ?? 0));
+  if (usable.length) {
+    output.appendLine(`[csauto] Registered Pythons: ${usable.map((entry) => entry.exe).join(", ")}`);
+  }
+  return usable.map((entry) => entry.exe);
 }
 
 export class RuntimeManager {
@@ -172,7 +208,7 @@ export class RuntimeManager {
   /** The first Python on PATH recent enough to host the runtime; throws with what to do otherwise. */
   async findBasePython(): Promise<string> {
     if (process.platform === "win32") {
-      throw new Error("csauto runs in WSL on Windows: open your folder in a WSL window (Remote - WSL), then set up csauto there.");
+      return this.findWindowsPython();
     }
     for (const candidate of ["python3", "python"]) {
       try {
@@ -188,6 +224,44 @@ export class RuntimeManager {
     }
     throw new Error(
       `No Python >= ${MIN_PYTHON.join(".")} found on PATH. Install one, or set csauto.pythonPath to an interpreter that has csauto installed.`,
+    );
+  }
+
+  /**
+   * Windows: the newest suitable Python, found without relying on PATH, which VS Code inherits from
+   * where it was started (a terminal opened before Python was installed has none): the `py` launcher
+   * (python.org installs it), then the interpreters registered in the registry (PEP 514), then
+   * `python` on PATH. Returns the interpreter's full path, so the environment is created by that
+   * exact Python. The Microsoft Store's `python` alias, which only opens the Store, fails the probe.
+   */
+  private async findWindowsPython(): Promise<string> {
+    const probe = "import sys; print(sys.version_info[0], sys.version_info[1], sys.executable)";
+    const localAppData = process.env.LOCALAPPDATA ?? "";
+    const launchers = ["py", path.join(localAppData, "Programs", "Python", "Launcher", "py.exe"), path.join(process.env.WINDIR ?? "C:\\Windows", "py.exe")];
+    const candidates: [string, string[]][] = [
+      ...launchers.map((launcher): [string, string[]] => [launcher, ["-3"]]),
+      ...(await registeredWindowsPythons(this.output)).map((exe): [string, string[]] => [exe, []]),
+      ["python", []],
+      ["python3", []],
+    ];
+    for (const [command, prefix] of candidates) {
+      if (path.isAbsolute(command) && !fs.existsSync(command)) {
+        continue;
+      }
+      try {
+        const [major, minor, ...exe] = (await run(command, [...prefix, "-c", probe])).trim().split(" ");
+        if (Number(major) > MIN_PYTHON[0] || (Number(major) === MIN_PYTHON[0] && Number(minor) >= MIN_PYTHON[1])) {
+          this.output.appendLine(`[csauto] Using Python ${major}.${minor}: ${exe.join(" ")}`);
+          return exe.join(" ");
+        }
+        this.output.appendLine(`[csauto] ${command} is too old (need >= ${MIN_PYTHON.join(".")}): Python ${major}.${minor}`);
+      } catch {
+        // Not installed; try the next candidate.
+      }
+    }
+    throw new Error(
+      `No Python >= ${MIN_PYTHON.join(".")} found. Install one from python.org or with ` +
+        `"winget install -e --id Python.Python.3.13", or set csauto.pythonPath to an interpreter that has csauto installed.`,
     );
   }
 

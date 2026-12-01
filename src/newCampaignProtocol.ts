@@ -36,6 +36,10 @@ export interface SolverSpec {
   has_example: boolean;
   default_docker_image: string;
   native_bin_name: string;
+  /** Where the native runtime finds the solver, in PATH or in an installation folder; empty when not found. */
+  native_bin_path: string;
+  /** Whether native_bin_path comes from PATH (else from an installation folder, as on Windows). */
+  native_bin_in_path: boolean;
   inputs: CaseInputSpec[];
   options: CaseOptionSpec[];
   /** Path of the solver's icon (SVG), empty when it has none. */

@@ -19,6 +19,7 @@ import pytest
 
 from csauto.cli import main
 from csauto.logs import list_tail_files
+from csauto.platform import is_dir_link
 from csauto.registry import STATUS_DONE, STATUS_FAILED, STATUS_RUNNING
 from csauto.runner import refresh_status
 from csauto.solvers import get_solver_adapter
@@ -145,7 +146,7 @@ def test_generate_doctor_and_cleanup_with_code_aster_solver(tmp_path: Path) -> N
     )
 
     assert "E = 1.5" in (output_dir / "case0001" / "study.comm").read_text(encoding="utf-8")
-    assert (output_dir / "MESH").is_symlink()
+    assert is_dir_link(output_dir / "MESH")
     items = run_doctor(output_dir, check_display=False, adapter=adapter)
     assert "solver setup file present in every case" in [item.message for item in items]
     assert not any(item.level == "fail" for item in items)

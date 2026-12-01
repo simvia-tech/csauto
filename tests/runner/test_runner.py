@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from csauto.platform import IS_WINDOWS, terminate_tree
 from csauto.registry import (
     STATUS_DONE,
     STATUS_FAILED,
@@ -21,7 +23,6 @@ from csauto.registry import (
 from csauto.runner import (
     refresh_status,
     run_cases,
-    terminate_pid,
 )
 from csauto.solvers.code_saturne import CodeSaturneAdapter
 
@@ -59,6 +60,7 @@ def test_run_cases_updates_registry(monkeypatch, runs_dir: Path, case_factory) -
     assert (case_dir / ".csauto.history.jsonl").is_file()
 
 
+@pytest.mark.symlink
 def test_run_cases_docker_rejects_broken_mesh_symlink(monkeypatch, runs_dir: Path, case_factory) -> None:
     case_factory(runs_dir, "case0001")
     (runs_dir / "MESH").symlink_to(runs_dir.parent / "gone", target_is_directory=True)
@@ -78,11 +80,9 @@ def test_run_cases_docker_rejects_broken_mesh_symlink(monkeypatch, runs_dir: Pat
         )
 
 
-def test_run_cases_native_runtime_updates_registry(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_native_runtime_updates_registry(monkeypatch, runs_dir: Path, case_factory, fake_program) -> None:
     case_factory(runs_dir, "case0001")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     class DummyProc:
         def __init__(self, pid: int = 23456) -> None:
@@ -114,18 +114,13 @@ def test_run_cases_native_runtime_updates_registry(monkeypatch, runs_dir: Path, 
     assert record["pid"] == 23456
     assert record["runtime"] == "native"
     assert popen_calls
-    # The command runs behind a shell that records its exit status.
-    assert popen_calls[0][:5] == [
-        "nohup",
-        "sh",
-        "-c",
-        '"$@"; rc=$?; echo $rc > .csauto.exitcode; exit $rc',
-        "csauto-run",
-    ]
-    assert popen_calls[0][5:7] == [str(solver_bin.resolve()), "run"]
+    # The command runs behind csauto's wrapper, which records its exit status.
+    assert popen_calls[0][:2] == [sys.executable, "-I"]
+    assert Path(popen_calls[0][2]).name == "_exitwrap.py"
+    assert popen_calls[0][3:6] == [".csauto.exitcode", str(solver_bin.resolve()), "run"]
 
 
-def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_factory, fake_program) -> None:
     case_dir = case_factory(runs_dir, "case0001")
     checkpoint_dir = case_dir / "RESU" / "001" / "checkpoint"
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -134,9 +129,7 @@ def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_f
         "Checkpoint at iteration 500, physical time         5.00000\n",
         encoding="utf-8",
     )
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     class DummyProc:
         def __init__(self, pid: int = 34567) -> None:
@@ -173,11 +166,9 @@ def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_f
     assert ";" not in param_arg
 
 
-def test_run_cases_slurm_scheduler_submits_job(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_slurm_scheduler_submits_job(monkeypatch, runs_dir: Path, case_factory, fake_program) -> None:
     case_dir = case_factory(runs_dir, "case0001")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
     mpi_opts = "--mca btl vader,self,tcp --bind-to core"
 
     monkeypatch.setenv("CSAUTO_USE_SLURM", "1")
@@ -356,12 +347,12 @@ def test_run_cases_singularity_runtime_can_submit_via_slurm_with_cleanenv(
     assert str(sif_path.resolve()) in script_text
 
 
-def test_run_cases_respects_max_parallel_with_slurm_jobs(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_respects_max_parallel_with_slurm_jobs(
+    monkeypatch, runs_dir: Path, case_factory, fake_program
+) -> None:
     case1 = case_factory(runs_dir, "case0001")
     case_factory(runs_dir, "case0002")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     with registry_transaction(runs_dir) as registry:
         update_case(
@@ -402,12 +393,11 @@ def test_run_cases_serializes_concurrent_launchers(
     monkeypatch,
     runs_dir: Path,
     case_factory,
+    fake_program,
 ) -> None:
     case_factory(runs_dir, "case0001")
     case_factory(runs_dir, "case0002")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     class DummyProc:
         def __init__(self, pid: int) -> None:
@@ -660,10 +650,9 @@ def test_refresh_status_skips_stale_merge_when_case_relaunched(
     assert registry_after["case0001"]["start_time"] == "2020-01-01T00:10:00"
 
 
-def test_run_cases_raises_when_all_popen_raise(monkeypatch, runs_dir: Path, case_factory) -> None:
-    """Fix 1: ExitStack — when both primary and fallback Popen fail,
-    RuntimeError is raised cleanly with no 'I/O on closed file' errors.
-    Both Popen calls must be attempted (primary → fallback via shell)."""
+def test_run_cases_raises_when_popen_raises(monkeypatch, runs_dir: Path, case_factory) -> None:
+    """A launch that cannot start raises RuntimeError cleanly: ExitStack closes the
+    log handles on the error path, so no 'I/O operation on closed file' follows."""
     case_factory(runs_dir, "case0001")
 
     call_count = 0
@@ -671,9 +660,7 @@ def test_run_cases_raises_when_all_popen_raise(monkeypatch, runs_dir: Path, case
     def popen_stub(*_args, **_kwargs):
         nonlocal call_count
         call_count += 1
-        if call_count == 1:
-            raise PermissionError("not executable")
-        raise OSError("fallback also failed")
+        raise OSError("cannot start")
 
     monkeypatch.setattr("subprocess.Popen", popen_stub)
     monkeypatch.setattr("shutil.which", lambda _name: "/bin/true")
@@ -690,10 +677,9 @@ def test_run_cases_raises_when_all_popen_raise(monkeypatch, runs_dir: Path, case
             source="test",
         )
 
-    # Both the primary Popen and the shell fallback must have been tried.
-    assert call_count == 2
-    # No 'I/O operation on closed file' exception was raised — ExitStack closed
-    # the handles on all exception paths.
+    # The wrapper always exists: a solver that cannot start fails inside it, so
+    # there is no second attempt through a login shell any more.
+    assert call_count == 1
 
 
 def test_run_cases_releases_slot_when_running_case_has_dead_pid(
@@ -739,28 +725,62 @@ def test_run_cases_releases_slot_when_running_case_has_dead_pid(
 
 
 # ---------------------------------------------------------------------------
-# terminate_pid
+# terminate_tree
 # ---------------------------------------------------------------------------
 
 
-def test_terminate_pid_sends_sigterm_then_returns_if_dead(monkeypatch) -> None:
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
+def test_terminate_tree_sends_sigterm_then_returns_if_dead(monkeypatch) -> None:
     signals_sent: list[tuple[int, int]] = []
 
     def fake_killpg(pid, sig):
         signals_sent.append((pid, sig))
 
     monkeypatch.setattr("os.killpg", fake_killpg)
-    monkeypatch.setattr("csauto.runner.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform._group_alive", lambda _pgid: False)
 
     import signal
 
-    terminate_pid(42, grace=0.5)
+    terminate_tree(42, grace=0.5)
 
     assert len(signals_sent) == 1
     assert signals_sent[0] == (42, signal.SIGTERM)
 
 
-def test_terminate_pid_escalates_to_sigkill_after_grace(monkeypatch) -> None:
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
+def test_terminate_tree_kills_the_group_when_only_the_leader_ended(monkeypatch) -> None:
+    """The wrapper died of SIGTERM but the solver it started ignores it: SIGKILL reaches the rest of the group."""
+    import signal
+
+    signals_sent: list[tuple[int, int]] = []
+    monkeypatch.setattr("os.killpg", lambda pid, sig: signals_sent.append((pid, sig)))
+    monkeypatch.setattr("csauto.platform.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform._group_alive", lambda _pgid: True)
+    monkeypatch.setattr("csauto.platform.time.sleep", lambda _s: None)
+
+    terminate_tree(42, grace=0.0)
+
+    assert signals_sent == [(42, signal.SIGTERM), (42, signal.SIGKILL)]
+
+
+def test_terminate_tree_reports_a_windows_run_that_survived_taskkill(monkeypatch) -> None:
+    """A stop that did not happen must not be recorded: the caller keeps the case RUNNING."""
+    from csauto import platform
+
+    clock = iter(range(0, 1000, 5))
+    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(platform, "_win_taskkill", lambda _pid: None)
+    monkeypatch.setattr(platform, "is_process_alive", lambda _pid, **_kw: True)
+    monkeypatch.setattr(platform.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(platform.time, "sleep", lambda _s: None)
+
+    with pytest.raises(OSError, match="still running after taskkill"):
+        terminate_tree(42)
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
+def test_terminate_tree_escalates_to_sigkill_after_grace(monkeypatch) -> None:
     import signal
 
     signals_sent: list[tuple[int, int]] = []
@@ -769,10 +789,10 @@ def test_terminate_pid_escalates_to_sigkill_after_grace(monkeypatch) -> None:
         signals_sent.append((pid, sig))
 
     monkeypatch.setattr("os.killpg", fake_killpg)
-    monkeypatch.setattr("csauto.runner.is_process_alive", lambda _pid, **_kw: True)
-    monkeypatch.setattr("csauto.runner.time.sleep", lambda _s: None)
+    monkeypatch.setattr("csauto.platform.is_process_alive", lambda _pid, **_kw: True)
+    monkeypatch.setattr("csauto.platform.time.sleep", lambda _s: None)
 
-    terminate_pid(42, grace=0.0)
+    terminate_tree(42, grace=0.0)
 
     sigterm_calls = [s for s in signals_sent if s[1] == signal.SIGTERM]
     sigkill_calls = [s for s in signals_sent if s[1] == signal.SIGKILL]
@@ -780,17 +800,19 @@ def test_terminate_pid_escalates_to_sigkill_after_grace(monkeypatch) -> None:
     assert len(sigkill_calls) >= 1
 
 
-def test_terminate_pid_returns_immediately_on_process_not_found(monkeypatch) -> None:
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
+def test_terminate_tree_returns_immediately_on_process_not_found(monkeypatch) -> None:
     def fake_killpg(_pid, _sig):
         raise ProcessLookupError()
 
     monkeypatch.setattr("os.killpg", fake_killpg)
 
     # Should not raise
-    terminate_pid(99999, grace=0.5)
+    terminate_tree(99999, grace=0.5)
 
 
-def test_terminate_pid_falls_back_to_kill_on_permission_error(monkeypatch) -> None:
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
+def test_terminate_tree_falls_back_to_kill_on_permission_error(monkeypatch) -> None:
     import signal
 
     calls: list[tuple[str, int, int]] = []
@@ -804,9 +826,10 @@ def test_terminate_pid_falls_back_to_kill_on_permission_error(monkeypatch) -> No
 
     monkeypatch.setattr("os.killpg", fake_killpg)
     monkeypatch.setattr("os.kill", fake_kill)
-    monkeypatch.setattr("csauto.runner.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform._group_alive", lambda _pgid: False)
 
-    terminate_pid(42, grace=0.5)
+    terminate_tree(42, grace=0.5)
 
     assert ("killpg", 42, signal.SIGTERM) in calls
     assert ("kill", 42, signal.SIGTERM) in calls
@@ -1103,7 +1126,7 @@ def test_is_process_alive_reports_a_zombie_as_dead() -> None:
     import contextlib
     import os
 
-    from csauto.runner import is_process_alive
+    from csauto.platform import is_process_alive
 
     pid = os.fork()
     if pid == 0:  # pragma: no cover - child process
@@ -1119,7 +1142,7 @@ def test_is_process_alive_reports_a_zombie_as_dead() -> None:
 def test_is_process_alive_reports_a_live_process_as_alive() -> None:
     import os
 
-    from csauto.runner import is_process_alive
+    from csauto.platform import is_process_alive
 
     assert is_process_alive(os.getpid()) is True
 
@@ -1187,34 +1210,62 @@ def test_a_live_process_stays_running_even_after_its_log_verdict(
 def test_a_reused_pid_counts_as_dead(monkeypatch) -> None:
     import os
 
-    from csauto import runner
+    from csauto import platform
 
-    monkeypatch.setattr(runner, "_is_zombie", lambda _pid: False)
-    identity = runner.process_identity(os.getpid())
+    monkeypatch.setattr(platform, "_is_zombie", lambda _pid: False)
+    identity = platform.process_identity(os.getpid())
     assert identity and identity.count(":") >= 1
-    assert runner.is_process_alive(os.getpid(), identity=identity)
-    assert not runner.is_process_alive(os.getpid(), identity="another-boot:123")
+    assert platform.is_process_alive(os.getpid(), identity=identity)
+    assert not platform.is_process_alive(os.getpid(), identity="another-boot:123")
     # No identity recorded (older records): only the PID counts.
-    assert runner.is_process_alive(os.getpid())
+    assert platform.is_process_alive(os.getpid())
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="os.kill tells liveness on POSIX only")
 def test_a_pid_owned_by_another_user_is_still_checked_by_identity(monkeypatch) -> None:
-    from csauto import runner
+    from csauto import platform
 
     def denied(_pid, _signal):
         raise PermissionError
 
-    monkeypatch.setattr(runner.os, "kill", denied)
-    monkeypatch.setattr(runner, "_is_zombie", lambda _pid: False)
-    monkeypatch.setattr(runner, "process_identity", lambda _pid: "boot:999")
-    assert runner.is_process_alive(4242, identity="boot:999")
-    assert not runner.is_process_alive(4242, identity="boot:1")
+    monkeypatch.setattr(platform.os, "kill", denied)
+    monkeypatch.setattr(platform, "_is_zombie", lambda _pid: False)
+    monkeypatch.setattr(platform, "process_identity", lambda _pid: "boot:999")
+    assert platform.is_process_alive(4242, identity="boot:999")
+    assert not platform.is_process_alive(4242, identity="boot:1")
     # procfs unreadable: the PID is all there is to go on.
-    monkeypatch.setattr(runner, "process_identity", lambda _pid: None)
-    assert runner.is_process_alive(4242, identity="boot:1")
+    monkeypatch.setattr(platform, "process_identity", lambda _pid: None)
+    assert platform.is_process_alive(4242, identity="boot:1")
 
 
-def test_a_refused_launch_restores_the_case_and_continues_the_batch(monkeypatch, runs_dir: Path, case_factory) -> None:
+@pytest.mark.skipif(not IS_WINDOWS, reason="the Win32 process API exists on Windows only")
+def test_a_windows_pid_owned_by_another_user_is_still_checked_by_identity(monkeypatch) -> None:
+    """OpenProcess refused (access denied): the process exists, and its identity still decides."""
+    import ctypes
+
+    from csauto import platform
+
+    class DeniedKernel32:
+        @staticmethod
+        def OpenProcess(*_args):
+            return None
+
+    monkeypatch.setattr(platform, "_kernel32", lambda: DeniedKernel32())
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: platform._ERROR_ACCESS_DENIED)
+    monkeypatch.setattr(platform, "process_identity", lambda _pid: "win:999")
+    assert platform.is_process_alive(4242, identity="win:999")
+    assert not platform.is_process_alive(4242, identity="win:1")
+    # Creation time unreadable: the PID is all there is to go on.
+    monkeypatch.setattr(platform, "process_identity", lambda _pid: None)
+    assert platform.is_process_alive(4242, identity="win:1")
+    # No such process at all.
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 87)  # ERROR_INVALID_PARAMETER
+    assert not platform.is_process_alive(4242)
+
+
+def test_a_refused_launch_restores_the_case_and_continues_the_batch(
+    monkeypatch, runs_dir: Path, case_factory, fake_program
+) -> None:
     for case_id in ("case0001", "case0002"):
         case_factory(runs_dir, case_id)
     with registry_transaction(runs_dir) as registry:
@@ -1230,9 +1281,7 @@ def test_a_refused_launch_restores_the_case_and_continues_the_batch(monkeypatch,
 
     monkeypatch.setattr("csauto.solvers.code_saturne.CodeSaturneAdapter.build_restart_args", restart_stub)
     monkeypatch.setattr("csauto.runner._launch_local", lambda case_dir, case_id, *_a: started.append("launched"))
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     with pytest.raises(RuntimeError, match="1 case\\(s\\) not launched: case0001: No checkpoint"):
         run_cases(runs_dir, 1, 1, 1, runtime="native", solver_bin=str(solver_bin), restart=True, source="test")
@@ -1257,12 +1306,12 @@ def test_a_finished_child_is_dead_without_procfs(monkeypatch) -> None:
     import sys
     import time
 
-    from csauto import runner
+    from csauto import platform
 
     proc = subprocess.Popen([sys.executable, "-c", "pass"])
     time.sleep(0.5)  # exited, never reaped: a zombie
-    monkeypatch.setattr(runner, "_is_zombie", lambda pid: False)  # what macOS reports
-    assert runner.is_process_alive(proc.pid) is False
+    monkeypatch.setattr(platform, "_is_zombie", lambda pid: False)  # what macOS reports
+    assert platform.is_process_alive(proc.pid) is False
 
 
 def test_launch_slot_waits_for_memory_only_while_cases_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -1273,7 +1322,7 @@ def test_launch_slot_waits_for_memory_only_while_cases_run(monkeypatch: pytest.M
     available = iter([5.0, 5.0, 50.0])
     sleeps: list[float] = []
     monkeypatch.setattr(runner, "_count_running_cases", lambda *_args: running["count"])
-    monkeypatch.setattr(runner, "_available_memory_percent", lambda: next(available))
+    monkeypatch.setattr(runner, "available_memory_percent", lambda: next(available))
     monkeypatch.setattr(runner.time, "sleep", sleeps.append)
     monkeypatch.delenv(runner.MIN_FREE_MEMORY_ENV, raising=False)
 
@@ -1281,7 +1330,7 @@ def test_launch_slot_waits_for_memory_only_while_cases_run(monkeypatch: pytest.M
     assert len(sleeps) == 2  # two checks under the 10% threshold, then enough memory
 
     running["count"] = 0  # nothing of ours running: low memory is not ours to fix
-    monkeypatch.setattr(runner, "_available_memory_percent", lambda: 1.0)
+    monkeypatch.setattr(runner, "available_memory_percent", lambda: 1.0)
     runner._wait_for_launch_slot(tmp_path, 4, adapter)
     assert len(sleeps) == 2
 

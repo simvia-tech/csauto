@@ -128,7 +128,7 @@ def build_run_command(
     if cidfile:
         cmd.extend(["--cidfile", str(cidfile)])
     cmd.extend(["-w", container_case, *_docker_solver(docker_image, args, adapter)])
-    return ["nohup", *cmd]
+    return cmd
 
 
 _X11_SOCKET_CANDIDATES = ("/mnt/wslg/.X11-unix", "/tmp/.X11-unix")

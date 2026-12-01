@@ -77,6 +77,8 @@
   let createError = $state("");
 
   const solver = $derived(solvers.find((candidate) => candidate.name === solverName));
+  // An installation found outside PATH (Windows installers) is written in csauto.toml, so the campaign keeps that version.
+  const detectedNative = $derived(solver && !solver.native_bin_in_path ? solver.native_bin_path : "");
   const variables = $derived(inspection?.variables ?? []);
   const columns = $derived([...variables, ...extraColumns]);
   const generatorColumns = $derived([...variables, ...generatorResources]);
@@ -253,6 +255,7 @@
     inspectError = "";
     resetTable();
     runtime = chosen.found_runtimes[0] ?? chosen.runtimes[0] ?? "";
+    nativePath = chosen.native_bin_in_path ? "" : chosen.native_bin_path;
     images = [];
     imagesLoading = true;
     image = "";
@@ -987,7 +990,7 @@
               <div class="flex flex-1 items-center gap-2">
                 <code id="native" class="truncate text-sm">{nativePath || `${solver.native_bin_name} from PATH`}</code>
                 <button class="btn-secondary" onclick={() => openDialog({ type: "pickPath", purpose: "native", solver: solver.name })} disabled={busy}>Choose</button>
-                {#if nativePath}<button class="btn-ghost" onclick={() => (nativePath = "")}>Use PATH</button>{/if}
+                {#if nativePath !== detectedNative}<button class="btn-ghost" onclick={() => (nativePath = detectedNative)}>{detectedNative ? "Use detected" : "Use PATH"}</button>{/if}
               </div>
             </div>
           {:else if runtime === "singularity"}

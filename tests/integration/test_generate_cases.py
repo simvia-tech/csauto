@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from csauto.doe import generate_cases, load_doe
+from csauto.platform import is_dir_link
 from csauto.registry import STATUS_PREPARED, load_registry
 
 
@@ -98,15 +99,15 @@ def test_generate_cases_symlinks_shared_dirs_when_mesh_mode_symlink(tmp_path: Pa
 
     mesh_dir = output_dir / "MESH"
     post_dir = output_dir / "POST"
-    assert mesh_dir.is_symlink()
-    assert post_dir.is_symlink()
+    assert is_dir_link(mesh_dir)
+    assert is_dir_link(post_dir)
     assert mesh_dir.resolve() == (project_dir / "MESH").resolve()
     assert (mesh_dir / "mesh.med").read_text(encoding="utf-8") == "mesh-data\n"
     assert (post_dir / "probe.txt").read_text(encoding="utf-8") == "post-data\n"
 
     # Re-running generate_cases with the same mode is idempotent.
     generate_cases(headers, rows, template_dir, output_dir, mesh_mode="symlink")
-    assert mesh_dir.is_symlink()
+    assert is_dir_link(mesh_dir)
 
 
 def test_generate_cases_invalid_mesh_mode_raises(tmp_path: Path) -> None:

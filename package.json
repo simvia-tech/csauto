@@ -37,6 +37,13 @@
     "workspaceContains:**/RUNS/registry.json"
   ],
   "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "csauto runs Python and the solvers on the campaigns of the folder: trust it to use csauto."
+    },
+    "virtualWorkspaces": false
+  },
   "contributes": {
     "commands": [
       {
@@ -383,8 +390,8 @@
         "steps": [
           {
             "id": "wsl",
-            "title": "Open a WSL window",
-            "description": "On Windows, csauto runs inside WSL (Windows Subsystem for Linux), where the solvers run too.\n[Connect to WSL](command:remote-wsl.connect)",
+            "title": "Windows: native or WSL",
+            "description": "On Windows, csauto runs code_saturne installed with its Windows installer directly. code_aster, Docker and Apptainer run inside WSL (Windows Subsystem for Linux).\n[Connect to WSL](command:remote-wsl.connect)",
             "media": {
               "markdown": "assets/walkthrough/wsl.md"
             },
@@ -393,7 +400,7 @@
           {
             "id": "python",
             "title": "Python 3.11 or newer",
-            "description": "csauto's server runs on Python. The extension looks for `python3` or `python` on the PATH.\n[Check my setup](command:csauto.checkSetup)\nAlready have an interpreter with csauto installed? [Use my own Python](command:workbench.action.openSettings?%5B%22csauto.pythonPath%22%5D).",
+            "description": "csauto's server runs on Python. The extension looks for `python3` or `python` on the PATH, and on Windows for the `py` launcher first.\n[Check my setup](command:csauto.checkSetup)\nAlready have an interpreter with csauto installed? [Use my own Python](command:workbench.action.openSettings?%5B%22csauto.pythonPath%22%5D).",
             "media": {
               "markdown": "assets/walkthrough/python.md"
             },

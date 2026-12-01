@@ -9,6 +9,7 @@ import pytest
 
 from csauto.doe import collect_template_variables, generate_cases, load_doe
 from csauto.new_campaign import case_info, create_campaign, example_path, list_solvers
+from csauto.platform import is_dir_link
 from csauto.solvers import available_solvers, get_solver_adapter
 
 REPO = Path(__file__).resolve().parents[2]
@@ -72,7 +73,7 @@ def test_a_campaign_from_a_case_links_its_shared_dirs_and_lists_its_variables(tm
     adapter.find_setup_file(target / "TEMPLATE")
     assert not (target / "TEMPLATE" / adapter.results_dirname).exists()
     for shared in adapter.shared_dir_names:
-        assert (target / shared).is_symlink()
+        assert is_dir_link(target / shared)
     with (target / "doe.csv").open(newline="", encoding="utf-8") as handle:
         header = next(csv.reader(handle))
     assert header == sorted(collect_template_variables(case, adapter=adapter))
