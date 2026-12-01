@@ -227,9 +227,14 @@ def test_a_batch_file_argument_cmd_would_misread_is_refused(monkeypatch) -> None
 @pytest.mark.parametrize(("returncode", "stops"), [(0, True), (128, True), (1, False)])
 def test_taskkill_failing_on_part_of_the_tree_is_reported(monkeypatch, returncode: int, stops: bool) -> None:
     """Exit 128 is a wrapper already gone; any other failure may leave an MPI rank running."""
+    import ctypes
+    import types
+
     from csauto import platform
 
     monkeypatch.setattr(platform.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    kernel32 = types.SimpleNamespace(GetSystemDirectoryW=lambda _buf, _size: 0)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda _name: kernel32, raising=False)
     result = subprocess.CompletedProcess([], returncode, stdout="", stderr="ERROR: access denied")  # nosemgrep
     monkeypatch.setattr(platform.subprocess, "run", lambda *_a, **_kw: result)
     if stops:

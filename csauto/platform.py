@@ -436,7 +436,12 @@ def _win_taskkill(pid: int) -> None:
     which terminate_tree's check of the wrapper alone would miss. taskkill is
     started by its full path: a bare name is also looked up in the current folder.
     """
-    taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
+    import ctypes
+
+    # From Windows itself, not from SYSTEMROOT, which the environment can point anywhere.
+    system_dir = ctypes.create_unicode_buffer(260)
+    ctypes.WinDLL("kernel32").GetSystemDirectoryW(system_dir, len(system_dir))
+    taskkill = Path(system_dir.value, "taskkill.exe")
     try:
         result = subprocess.run(  # nosec B603  # nosemgrep
             [str(taskkill), "/T", "/F", "/PID", str(pid)],
