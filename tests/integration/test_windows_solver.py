@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import time
 from pathlib import Path
 
@@ -69,7 +69,7 @@ def _wait(runs: Path, until, timeout: float = 600.0) -> dict[str, dict]:
 
 
 def _solver_processes() -> int:
-    out = subprocess.run(
+    out = subprocess.run(  # nosec B603 B607  # nosemgrep
         ["tasklist", "/FI", "IMAGENAME eq cs_solver.exe", "/NH"], capture_output=True, text=True, check=False
     ).stdout
     return sum(1 for line in out.splitlines() if line.lower().startswith("cs_solver.exe"))

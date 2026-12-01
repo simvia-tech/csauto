@@ -11,7 +11,7 @@ POSIX shell reports it. A command that cannot be started is recorded as 127.
 
 from __future__ import annotations
 
-import subprocess
+import subprocess  # nosec B404
 import sys
 
 CANNOT_START = 127
@@ -23,7 +23,7 @@ def main(argv: list[str]) -> int:
         return 2
     exit_file, command = argv[0], argv[1:]
     try:
-        code = subprocess.call(command)
+        code = subprocess.call(command)  # nosec B603  # nosemgrep
     except OSError as exc:
         print(f"csauto: cannot start {command[0]}: {exc}", file=sys.stderr)
         code = CANNOT_START

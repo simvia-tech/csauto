@@ -1,7 +1,36 @@
 version: 2
 updates:
-  # Keeps the GitHub Actions pinned to a commit up to date: one PR per new release.
+  # Keeps the GitHub Actions pinned to a commit up to date: one PR a week for all of them.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # npm projects: the extension (/), the dashboard, the landing page and the docs site.
+  # One weekly PR per project for every update; security fixes still arrive as soon as published.
+  - package-ecosystem: npm
+    directories: ["/", "/frontend", "/site", "/docs-site"]
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+    ignore:
+      # Pinned on purpose: SvelteKit's build needs the TypeScript 5 compiler API.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Must match the oldest VS Code the extension supports (engines.vscode).
+      - dependency-name: "@types/vscode"
+      # 4.2 reformats the Svelte files; upgrade together with a `pnpm format` pass.
+      - dependency-name: prettier-plugin-svelte
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      pip:
+        patterns: ["*"]

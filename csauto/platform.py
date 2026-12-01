@@ -12,7 +12,7 @@ import contextlib
 import os
 import signal
 import stat
-import subprocess
+import subprocess  # nosec B404
 import sys
 import time
 from collections.abc import Iterator, Sequence
@@ -26,6 +26,8 @@ IS_WINDOWS = sys.platform == "win32"
 GUI_NEEDS_X_DISPLAY = not IS_WINDOWS
 
 _EXIT_WRAPPER = Path(__file__).with_name("_exitwrap.py")
+# Characters cmd.exe interprets in a batch file's command line, quoted or not.
+_CMD_METACHARACTERS = frozenset('"%&|<>^\r\n')
 
 
 def with_exit_code(command: Sequence[object], exit_file: str) -> list[str]:
@@ -35,8 +37,17 @@ def with_exit_code(command: Sequence[object], exit_file: str) -> list[str]:
     (-I: no PYTHON* variables, no script or current directory, no user site),
     so nothing in the case folder, its working directory, can shadow a module
     it imports. The command it starts still gets the full environment.
+
+    On Windows a batch file (a solver.bat launcher) runs through cmd.exe, which reads
+    characters such as & or % even in arguments Python quoted: a command holding
+    one is refused (ValueError) rather than run as something else.
     """
-    return [sys.executable, "-I", str(_EXIT_WRAPPER), exit_file, *(str(part) for part in command)]
+    parts = [str(part) for part in command]
+    if IS_WINDOWS and parts and Path(parts[0]).suffix.lower() in (".bat", ".cmd"):
+        for part in parts:
+            if _CMD_METACHARACTERS.intersection(part):
+                raise ValueError(f"cmd.exe would misread this argument of {Path(parts[0]).name}: {part!r}")
+    return [sys.executable, "-I", str(_EXIT_WRAPPER), exit_file, *parts]
 
 
 def spawn_detached(command: Sequence[str], **popen_kwargs: Any) -> subprocess.Popen:
@@ -49,19 +60,15 @@ def spawn_detached(command: Sequence[str], **popen_kwargs: Any) -> subprocess.Po
     reads the terminal csauto was started from.
     """
     popen_kwargs.setdefault("stdin", subprocess.DEVNULL)
+    # Starting the caller's command is this function's job: the nosec/nosemgrep markers below are deliberate.
     if not IS_WINDOWS:
-        return subprocess.Popen(command, start_new_session=True, **popen_kwargs)
+        return subprocess.Popen(command, start_new_session=True, **popen_kwargs)  # nosec B603  # nosemgrep
     flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     try:
-        return subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **popen_kwargs)
+        return subprocess.Popen(command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **popen_kwargs)  # nosec B603  # nosemgrep
     except PermissionError:
         # The job forbids leaving it: start inside it rather than not at all.
-        return subprocess.Popen(command, creationflags=flags, **popen_kwargs)
-
-
-# ---------------------------------------------------------------------------
-# Files
-# ---------------------------------------------------------------------------
+        return subprocess.Popen(command, creationflags=flags, **popen_kwargs)  # nosec B603  # nosemgrep
 
 
 @contextmanager
@@ -231,11 +238,6 @@ def available_memory_percent() -> float | None:
         return None
 
 
-# ---------------------------------------------------------------------------
-# Liveness and identity
-# ---------------------------------------------------------------------------
-
-
 def _is_zombie(pid: int) -> bool:
     """True when the process has exited but its parent has not reaped it yet.
 
@@ -313,11 +315,6 @@ def _posix_is_alive(pid: int) -> bool:
     return True
 
 
-# ---------------------------------------------------------------------------
-# Stopping
-# ---------------------------------------------------------------------------
-
-
 def terminate_tree(pid: int, grace: float = 1.0) -> None:
     """Best-effort stop of a run: the process started by spawn_detached and everything it started.
 
@@ -374,10 +371,6 @@ def _group_alive(pgid: int) -> bool:
     return True
 
 
-# ---------------------------------------------------------------------------
-# Win32 helpers
-# ---------------------------------------------------------------------------
-
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _SYNCHRONIZE = 0x00100000
 _ERROR_ACCESS_DENIED = 5
@@ -433,16 +426,38 @@ def _win_creation_time(pid: int) -> int | None:
         kernel32.CloseHandle(handle)
 
 
+_TASKKILL_NOT_FOUND = 128
+
+
 def _win_taskkill(pid: int) -> None:
-    # Its exit status is not enough (a tree may be partly killed): terminate_tree checks the result.
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        subprocess.run(
-            ["taskkill", "/T", "/F", "/PID", str(pid)],
+    """`taskkill /T /F` on the run's tree; OSError when a process of it could not be stopped.
+
+    A tree can be partly killed (the wrapper gone, an MPI rank left running),
+    which terminate_tree's check of the wrapper alone would miss. taskkill is
+    started by its full path: a bare name is also looked up in the current folder.
+    """
+    import ctypes
+
+    # From Windows itself, not from SYSTEMROOT, which the environment can point anywhere.
+    system_dir = ctypes.create_unicode_buffer(260)
+    ctypes.WinDLL("kernel32").GetSystemDirectoryW(system_dir, len(system_dir))
+    taskkill = Path(system_dir.value, "taskkill.exe")
+    try:
+        result = subprocess.run(  # nosec B603  # nosemgrep
+            [str(taskkill), "/T", "/F", "/PID", str(pid)],
             capture_output=True,
+            text=True,
+            errors="replace",
             check=False,
             timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
+    except subprocess.SubprocessError as exc:
+        raise OSError(f"taskkill did not stop process {pid}: {exc}") from exc
+    # 128: the wrapper had already exited, with nothing left to stop under it.
+    if result.returncode not in (0, _TASKKILL_NOT_FOUND):
+        message = (result.stderr or result.stdout).strip()
+        raise OSError(f"taskkill could not stop every process of run {pid}: {message}")
 
 
 def _win_available_memory_percent() -> float | None:

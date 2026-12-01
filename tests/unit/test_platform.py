@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import subprocess
+import subprocess  # nosec B404
 import sys
 import time
 from pathlib import Path
@@ -109,7 +109,7 @@ def test_exclusive_lock_serializes_processes(tmp_path: Path) -> None:
     )
     root = Path(__file__).resolve().parents[2]
     with exclusive_lock(lock):
-        proc = subprocess.Popen([sys.executable, "-c", script], cwd=root)
+        proc = subprocess.Popen([sys.executable, "-c", script], cwd=root)  # nosec B603  # nosemgrep
         time.sleep(1.0)
         assert not marker.exists(), "the other process entered while the lock was held"
     proc.wait(timeout=30)
@@ -211,3 +211,34 @@ def test_a_dir_link_works_with_shell_characters_in_its_path(tmp_path: Path) -> N
 
     assert is_dir_link(link)
     assert (link / "mesh.med").read_text(encoding="utf-8") == "mesh"
+
+
+def test_a_batch_file_argument_cmd_would_misread_is_refused(monkeypatch) -> None:
+    from csauto import platform
+
+    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    with pytest.raises(ValueError, match=r"cmd\.exe"):
+        with_exit_code([r"C:\code_saturne\bin\code_saturne.bat", "run", "--case", "a&calc.exe"], EXIT_FILE)
+    # A program that is not a batch file gets its arguments as they are; spaces and parentheses are quoted safely.
+    assert with_exit_code([r"C:\tools\solver.exe", "a&b"], EXIT_FILE)[-1] == "a&b"
+    assert with_exit_code([r"C:\Program Files (x86)\cs\bin\code_saturne.bat", "run", "-n", "4"], EXIT_FILE)[-1] == "4"
+
+
+@pytest.mark.parametrize(("returncode", "stops"), [(0, True), (128, True), (1, False)])
+def test_taskkill_failing_on_part_of_the_tree_is_reported(monkeypatch, returncode: int, stops: bool) -> None:
+    """Exit 128 is a wrapper already gone; any other failure may leave an MPI rank running."""
+    import ctypes
+    import types
+
+    from csauto import platform
+
+    monkeypatch.setattr(platform.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    kernel32 = types.SimpleNamespace(GetSystemDirectoryW=lambda _buf, _size: 0)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda _name: kernel32, raising=False)
+    result = subprocess.CompletedProcess([], returncode, stdout="", stderr="ERROR: access denied")  # nosemgrep
+    monkeypatch.setattr(platform.subprocess, "run", lambda *_a, **_kw: result)
+    if stops:
+        platform._win_taskkill(42)
+    else:
+        with pytest.raises(OSError, match="access denied"):
+            platform._win_taskkill(42)

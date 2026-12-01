@@ -16,12 +16,12 @@ export interface CampaignConfig {
 const KEY_LINE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/;
 const TABLE_LINE = /^\s*\[/;
 
-const ESCAPES: Record<string, string> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+const ESCAPES = new Map([["b", "\b"], ["t", "\t"], ["n", "\n"], ["f", "\f"], ["r", "\r"], ['"', '"'], ["\\", "\\"]]);
 
 /** The value of a TOML basic string, its escapes resolved. */
 function unescapeBasic(text: string): string {
   return text.replace(/\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (whole, code: string) =>
-    code.length > 1 ? String.fromCodePoint(parseInt(code.slice(1), 16)) : (ESCAPES[code] ?? whole),
+    code.length > 1 ? String.fromCodePoint(parseInt(code.slice(1), 16)) : (ESCAPES.get(code) ?? whole),
   );
 }
 
@@ -55,6 +55,8 @@ export function readCampaignConfig(root: string): CampaignConfig {
     }
     const match = KEY_LINE.exec(line);
     if (match) {
+      // Group 2 is undefined for a 'literal string', whatever the RegExpExecArray type says.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       config[match[1]] = match[2] !== undefined ? unescapeBasic(match[2]) : match[3];
     }
   }
@@ -85,6 +87,7 @@ export function writeCampaignConfig(root: string, changes: Partial<Record<keyof 
         topEnd -= 1;
       }
     } else if (index !== -1) {
+      // eslint-disable-next-line security/detect-object-injection -- index is a number from findIndex
       lines[index] = `${key} = ${tomlString(value)}`;
     } else {
       // After the last top-level key, so comments heading a [table] stay with it.
