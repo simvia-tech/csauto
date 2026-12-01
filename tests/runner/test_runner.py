@@ -1188,6 +1188,7 @@ def test_a_reused_pid_counts_as_dead(monkeypatch) -> None:
     assert platform.is_process_alive(os.getpid())
 
 
+@pytest.mark.skipif(IS_WINDOWS, reason="os.kill tells liveness on POSIX only")
 def test_a_pid_owned_by_another_user_is_still_checked_by_identity(monkeypatch) -> None:
     from csauto import platform
 
@@ -1202,6 +1203,31 @@ def test_a_pid_owned_by_another_user_is_still_checked_by_identity(monkeypatch) -
     # procfs unreadable: the PID is all there is to go on.
     monkeypatch.setattr(platform, "process_identity", lambda _pid: None)
     assert platform.is_process_alive(4242, identity="boot:1")
+
+
+@pytest.mark.skipif(not IS_WINDOWS, reason="the Win32 process API exists on Windows only")
+def test_a_windows_pid_owned_by_another_user_is_still_checked_by_identity(monkeypatch) -> None:
+    """OpenProcess refused (access denied): the process exists, and its identity still decides."""
+    import ctypes
+
+    from csauto import platform
+
+    class DeniedKernel32:
+        @staticmethod
+        def OpenProcess(*_args):
+            return None
+
+    monkeypatch.setattr(platform, "_kernel32", lambda: DeniedKernel32())
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: platform._ERROR_ACCESS_DENIED)
+    monkeypatch.setattr(platform, "process_identity", lambda _pid: "win:999")
+    assert platform.is_process_alive(4242, identity="win:999")
+    assert not platform.is_process_alive(4242, identity="win:1")
+    # Creation time unreadable: the PID is all there is to go on.
+    monkeypatch.setattr(platform, "process_identity", lambda _pid: None)
+    assert platform.is_process_alive(4242, identity="win:1")
+    # No such process at all.
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 87)  # ERROR_INVALID_PARAMETER
+    assert not platform.is_process_alive(4242)
 
 
 def test_a_refused_launch_restores_the_case_and_continues_the_batch(
