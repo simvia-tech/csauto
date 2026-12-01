@@ -58,7 +58,7 @@ def test_build_runtime_run_command_native(tmp_path: Path) -> None:
     )
     cmd = build_runtime_run_command(case_dir, nprocs=4, nt=2, selection=selection)
     # Every runtime starts inside the case folder, so the case is ".".
-    assert cmd[:5] == ["nohup", "/opt/code_saturne/bin/code_saturne", "run", "--case", "."]
+    assert cmd[:4] == ["/opt/code_saturne/bin/code_saturne", "run", "--case", "."]
     assert "-n" in cmd and cmd[cmd.index("-n") + 1] == "4"
     assert "--nt" in cmd and cmd[cmd.index("--nt") + 1] == "2"
 
@@ -98,7 +98,7 @@ def test_build_runtime_run_command_singularity_slurm_uses_cleanenv_and_env(tmp_p
         cleanenv=True,
         env_vars={"CS_MPIEXEC_OPTIONS": "--mca btl self,vader --bind-to none"},
     )
-    assert cmd[:2] == ["nohup", "/usr/bin/apptainer"]
+    assert cmd[:1] == ["/usr/bin/apptainer"]
     assert "--cleanenv" in cmd
     assert "--env" in cmd
     env_value = cmd[cmd.index("--env") + 1]

@@ -5,7 +5,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -26,6 +25,7 @@ from .execution import (
     resolve_runtime,
 )
 from .logs import is_recent, parse_start_time
+from .platform import is_process_alive, process_identity, spawn_detached, with_exit_code
 from .registry import (
     STATUS_DONE,
     STATUS_FAILED,
@@ -156,13 +156,6 @@ def _should_use_slurm_scheduler(selection_runtime: str, use_slurm: bool | None =
     return _is_slurm_hpc_environment()
 
 
-def _strip_nohup_prefix(command: Sequence[object]) -> list[str]:
-    parts = [str(part) for part in command if str(part) != ""]
-    if parts and parts[0] == "nohup":
-        return parts[1:]
-    return parts
-
-
 def _submit_slurm_job(
     case_dir: Path,
     command: Sequence[object],
@@ -172,7 +165,7 @@ def _submit_slurm_job(
     nt: int,
     env: Mapping[str, str] | None = None,
 ) -> str:
-    launch_parts = _strip_nohup_prefix(command)
+    launch_parts = [str(part) for part in command if str(part) != ""]
     if not launch_parts:
         raise ValueError("Empty launch command for Slurm submission.")
     wrapped = " ".join(shlex.quote(part) for part in launch_parts)
@@ -478,12 +471,6 @@ def _launch_slurm(
     )
 
 
-def _with_exit_code(command: Sequence[object]) -> list[str]:
-    """Run `command` through sh, which writes its exit status to EXIT_CODE_FILE when it ends."""
-    script = f'"$@"; rc=$?; echo $rc > {EXIT_CODE_FILE}; exit $rc'
-    return ["nohup", "sh", "-c", script, "csauto-run", *_strip_nohup_prefix(command)]
-
-
 def exit_status_outcome(case_dir: Path, start_time: str | None) -> str | None:
     """DONE or FAILED from the exit status of the current run's command, or None when unknown."""
     path = case_dir / EXIT_CODE_FILE
@@ -509,44 +496,26 @@ def _launch_local(
     registry: dict[str, Any],
     base_update: dict[str, Any],
 ) -> None:
-    cmd = _with_exit_code(cmd)
+    cmd = with_exit_code(cmd, EXIT_CODE_FILE)
     stdout_path = case_dir / "csauto.stdout"
     stderr_path = case_dir / "csauto.stderr"
     with ExitStack() as _fh:
         stdout_handle = _fh.enter_context(stdout_path.open("w", encoding="utf-8"))
         stderr_handle = _fh.enter_context(stderr_path.open("w", encoding="utf-8"))
-        failed_kwargs = dict(
-            **base_update, status=STATUS_FAILED, start_time=None, end_time=timestamp_now(), pid=None, job_id=None
-        )
         try:
             print(f"Launching {case_id}: {' '.join(cmd)} &")
-            proc = subprocess.Popen(
-                cmd,
-                cwd=case_dir,
-                stdout=stdout_handle,
-                stderr=stderr_handle,
-                start_new_session=True,
-            )
-        except (PermissionError, FileNotFoundError):
-            rc_path = Path.home() / ".bashrc"
-            cmd_str = " ".join(shlex.quote(part) for part in cmd)
-            if rc_path.is_file():
-                cmd_str = f"source {shlex.quote(str(rc_path))} >/dev/null 2>&1; {cmd_str}"
-            shell_exe = os.environ.get("SHELL", "/bin/bash")
-            print(f"Fallback via shell ({shell_exe} -lc '{cmd_str} &')")
-            try:
-                proc = subprocess.Popen(
-                    [shell_exe, "-lc", cmd_str],
-                    cwd=case_dir,
-                    stdout=stdout_handle,
-                    stderr=stderr_handle,
-                    start_new_session=True,
-                )
-            except (OSError, ValueError) as exc:
-                update_case(registry, case_id, **failed_kwargs)
-                raise RuntimeError(f"Failed to launch {case_id}: {exc}") from exc
+            proc = spawn_detached(cmd, cwd=case_dir, stdout=stdout_handle, stderr=stderr_handle)
         except (OSError, ValueError) as exc:
-            update_case(registry, case_id, **failed_kwargs)
+            update_case(
+                registry,
+                case_id,
+                **base_update,
+                status=STATUS_FAILED,
+                start_time=None,
+                end_time=timestamp_now(),
+                pid=None,
+                job_id=None,
+            )
             raise RuntimeError(f"Failed to launch {case_id}: {exc}") from exc
 
         update_case(
@@ -804,73 +773,6 @@ def _start_case_with_launch_slot(
             time.sleep(MEMORY_SETTLE_SECONDS)
 
 
-def _is_zombie(pid: int) -> bool:
-    """True when the process has exited but its parent has not reaped it yet.
-
-    Without procfs (non-Linux), report False and let the os.kill() answer stand.
-    """
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return False
-    # The comm field is parenthesized and may itself contain spaces or
-    # parentheses, so the state is the first token after the last ")".
-    fields = stat.rpartition(")")[2].split()
-    return bool(fields) and fields[0] == "Z"
-
-
-def process_identity(pid: int) -> str | None:
-    """ "<boot id>:<start ticks>" of a process, from procfs, or None without it.
-
-    Unlike wall-clock times, neither part changes when the clock is stepped
-    (WSL2 resyncs often), at a DST change or with another timezone, so it tells
-    a launched process from another one that later got the same PID.
-    """
-    try:
-        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="ignore")
-        return f"{boot_id}:{stat.rpartition(')')[2].split()[19]}"
-    except (OSError, IndexError):
-        return None
-
-
-def is_process_alive(pid: int, identity: str | None = None) -> bool:
-    """Check if a PID is alive (best effort, POSIX-oriented).
-
-    A zombie counts as dead. `os.kill(pid, 0)` still succeeds for a process that
-    exited but was never reaped, which is what every run launched by the
-    long-lived web server becomes: `run_cases` spawns it with Popen and never
-    waits. Treating that as alive kept finished cases RUNNING forever.
-
-    With `identity` (from process_identity at launch), a PID now held by
-    another process counts as dead: the PID was reused, for instance after a
-    reboot, possibly by another user's process.
-    """
-    with contextlib.suppress(ChildProcessError, OSError, AttributeError):
-        # Reaps our own finished child: without /proc (macOS) nothing else tells it ended.
-        if os.waitpid(pid, os.WNOHANG)[0] == pid:
-            return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass  # alive but owned by someone else: check the identity below
-    except OSError:
-        return False
-    if _is_zombie(pid):
-        # Reap it when we are the parent, so the entry stops lingering in the
-        # process table for the lifetime of the server.
-        with contextlib.suppress(ChildProcessError, OSError):
-            os.waitpid(pid, os.WNOHANG)
-        return False
-    if identity is not None:
-        current = process_identity(pid)
-        if current is not None and current != identity:
-            return False
-    return True
-
-
 def _run_alive(record: Mapping[str, Any], job_active: Callable[[str], bool | None]) -> bool | None:
     """Whether a RUNNING case's process or Slurm job still exists; None when squeue cannot tell."""
     pid = record.get("pid")
@@ -884,31 +786,6 @@ def _run_alive(record: Mapping[str, Any], job_active: Callable[[str], bool | Non
     if job_id:
         return job_active(job_id)
     return False  # nothing left to watch
-
-
-def terminate_pid(pid: int, grace: float = 1.0) -> None:
-    """Best-effort terminate a process group (or pid)."""
-    try:
-        os.killpg(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    except PermissionError:
-        os.kill(pid, signal.SIGTERM)
-    except OSError:
-        os.kill(pid, signal.SIGTERM)
-
-    deadline = time.monotonic() + grace
-    while time.monotonic() < deadline:
-        if not is_process_alive(pid):
-            return
-        time.sleep(0.1)
-
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        return
-    except OSError:
-        os.kill(pid, signal.SIGKILL)
 
 
 def refresh_status(
@@ -1299,5 +1176,4 @@ __all__ = [
     "is_process_alive",
     "refresh_status",
     "run_cases",
-    "terminate_pid",
 ]

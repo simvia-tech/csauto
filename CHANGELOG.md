@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+- Local runs (native, Docker, Apptainer) start through a small Python wrapper, run in isolated mode, that records the exit status in `.csauto.exitcode`, instead of `nohup sh -c`. Nothing changes for the user on Linux and macOS; it is the first step towards running native solvers on Windows, where neither `nohup` nor `sh` exist. Process handling (start, liveness, stop) now lives in `csauto/platform.py`, with a Windows implementation (process groups, Win32 API, `taskkill /T`)
+- A run's input is now empty instead of the terminal `csauto run` was started from
+
 ## [1.2.0] - 2026-11-19
 
 ### Added

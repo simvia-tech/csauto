@@ -103,7 +103,7 @@ class TestCodeSaturneAdapter:
         case_dir = tmp_path / "case1"
         expected = build_runtime_run_command(case_dir, 2, 4, selection)
         assert adapter.build_run_command(case_dir, 2, 4, selection) == expected
-        assert expected == ["nohup", "/bin/true", *adapter.run_argv(case_dir, 2, 4)]
+        assert expected == ["/bin/true", *adapter.run_argv(case_dir, 2, 4)]
 
     def test_build_slurm_script_is_none_outside_singularity(self, adapter, tmp_path):
         selection = RuntimeSelection(runtime="native", docker_image="img", solver_bin="/bin/true")
@@ -187,7 +187,7 @@ class TestCodeAsterAdapter:
         case_dir = tmp_path / "RUNS" / "case1"
         case_dir.mkdir(parents=True)
         native = adapter.build_run_command(case_dir, 1, 1, RuntimeSelection("native", "img", solver_bin="/x/run_aster"))
-        assert native == ["nohup", "/x/run_aster", ".csauto.export"]
+        assert native == ["/x/run_aster", ".csauto.export"]
         apptainer = adapter.build_run_command(
             case_dir,
             1,

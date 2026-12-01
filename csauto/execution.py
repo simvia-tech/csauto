@@ -300,9 +300,9 @@ def build_runtime_run_command(
     if selection.runtime == RUNTIME_NATIVE:
         if not selection.solver_bin:
             raise ValueError("solver_bin required for native runtime.")
-        return ["nohup", *solver_command(adapter, selection.solver_bin, args, in_container=False)]
+        return solver_command(adapter, selection.solver_bin, args, in_container=False)
     if selection.runtime == RUNTIME_SINGULARITY:
-        cmd = ["nohup", *_singularity_prefix(case_dir, selection, adapter)]
+        cmd = _singularity_prefix(case_dir, selection, adapter)
         if cleanenv:
             cmd.append("--cleanenv")
         for key, value in sorted((env_vars or {}).items()):

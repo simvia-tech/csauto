@@ -11,6 +11,7 @@ from ..control import control_case
 from ..execution import resolve_runtime
 from ..logs import find_case_file
 from ..maintenance import cleanup_runs
+from ..platform import spawn_detached
 from ..registry import (
     STATUS_DONE,
     STATUS_FAILED,
@@ -448,12 +449,11 @@ def register_action_routes(app: Any, ctx: Any, components: dict[str, Any]) -> No
         gui_log = case_dir / ".csauto.gui.log"
         try:
             with gui_log.open("wb") as log_handle:
-                proc = subprocess.Popen(
+                proc = spawn_detached(
                     cmd,
                     cwd=case_dir,
                     stdout=log_handle,
                     stderr=subprocess.STDOUT,
-                    start_new_session=True,
                     env={**os.environ, **gui_env},
                 )
         except Exception as exc:
