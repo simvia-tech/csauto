@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Changed
 - Local runs (native, Docker, Apptainer) start through a small Python wrapper, run in isolated mode, that records the exit status in `.csauto.exitcode`, instead of `nohup sh -c`. Nothing changes for the user on Linux and macOS; it is the first step towards running native solvers on Windows, where neither `nohup` nor `sh` exist. Process handling (start, liveness, stop) now lives in `csauto/platform.py`, with a Windows implementation (process groups, Win32 API, `taskkill /T`)
 - A run's input is now empty instead of the terminal `csauto run` was started from
+- Dashboard charts: `chartjs-plugin-zoom` 3. Pan and pinch use the browser's pointer events, and a trackpad zooms more smoothly (in proportion to the distance scrolled)
 - Shared folders (`MESH`, `POST`) are linked into a campaign with a directory junction on Windows when symbolic links are refused (they need Developer Mode or administrator rights), before falling back to a copy
 
 ### Fixed
