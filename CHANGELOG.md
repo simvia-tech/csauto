@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Shared folders (`MESH`, `POST`) are linked into a campaign with a directory junction on Windows when symbolic links are refused (they need Developer Mode or administrator rights), before falling back to a copy
 
 ### Fixed
+- Kill: a solver that ignores SIGTERM no longer outlives the stop. csauto waited for the run's first process only, which SIGTERM ends, and then skipped SIGKILL; it now waits for every process the run started
 - Windows: the result file paths returned by `GET /api/resu_files` use `/`, as the dashboard expects, instead of `\`
 - Windows: New Campaign from an existing case no longer fails when it cannot create symbolic links to the case's shared folders
 - Windows: the registry and launch locks now hold across processes (msvcrt), the registry is replaced again when a reader briefly holds it open, and the launch slot's free memory check works
