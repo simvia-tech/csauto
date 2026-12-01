@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
 ### Added
 - Windows: the native runtime finds code_saturne installed by its Windows installer, which does not touch PATH: under `%LOCALAPPDATA%\Programs\code_saturne\<version>` (its default) or `%ProgramFiles%\code_saturne\<version>`, newest version first, or the folder "Installed apps" records for it when the installer records one (the 9.0.2 installer does not). `csauto doctor` names the installation found, and New Campaign offers it and writes its path in `csauto.toml`, so the campaign keeps that version. For solver adapter authors: an optional `native_bin_candidates()` hook lists such installation folders
 - VS Code extension on Windows, outside WSL: it sets up its Python environment with the newest Python the `py` launcher knows (python.org installs it), else the newest one registered in the registry (PEP 514), else `python` on PATH, skipping the Microsoft Store alias: it finds Python even when VS Code was started with a PATH from before Python was installed; its server and the csauto commands it runs open no console window; a `win32-x64` `.vsix` carries the Windows dependency wheels for an offline setup. The Get Started guide tells which solvers run natively on Windows (code_saturne from its Windows installer) and which need WSL (code_aster, Docker, Apptainer)
@@ -17,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Shared folders (`MESH`, `POST`) are linked into a campaign with a directory junction on Windows when symbolic links are refused (they need Developer Mode or administrator rights), before falling back to a copy
 
 ### Fixed
+- Windows: stopping a run reports an error, and leaves the case RUNNING, when `taskkill` could not stop every process of it (an MPI rank left behind); `taskkill` is started from the Windows system folder, never looked up in the current folder
+- Windows: a run whose batch launcher (`code_saturne.bat`) would get an argument holding a character `cmd.exe` interprets (`" % & | < > ^` or a line break) is refused and marked FAILED, instead of being run as another command
+- Dependencies with known vulnerabilities upgraded: `@sveltejs/kit` 3.4.1 and `@sveltejs/adapter-static` 4.0.1 (dashboard), `cross-spawn` 7.1.2 (extension build), `next` 16.4.6 (website), and the documentation site's dependencies
 - Kill: a solver that ignores SIGTERM no longer outlives the stop. csauto waited for the run's first process only, which SIGTERM ends, and then skipped SIGKILL; it now waits for every process the run started
 - Windows: the result file paths returned by `GET /api/resu_files` use `/`, as the dashboard expects, instead of `\`
 - Windows: New Campaign from an existing case no longer fails when it cannot create symbolic links to the case's shared folders
