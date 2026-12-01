@@ -23,7 +23,7 @@ interface SetupChecks {
 
 function succeeds(command: string, args: string[]): Promise<boolean> {
   return new Promise((resolve) => {
-    execFile(command, args, { timeout: 15_000 }, (error) => resolve(!error));
+    execFile(command, args, { timeout: 15_000, windowsHide: true }, (error) => resolve(!error));
   });
 }
 

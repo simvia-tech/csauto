@@ -41,7 +41,7 @@ export function describeSolverSetup(config: CampaignConfig, solver: SolverInfo |
 
 function run(command: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(command, args, { maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) =>
+    execFile(command, args, { maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) =>
       resolve({ ok: !error, stdout, stderr }),
     );
   });

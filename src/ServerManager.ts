@@ -181,7 +181,7 @@ export class ServerManager implements vscode.Disposable {
     ];
 
     channel.appendLine(`[csauto] Starting: ${python} ${serveArgs.join(" ")} (cwd ${cwd})`);
-    const child = spawn(python, serveArgs, { cwd, env: { ...process.env, ...telemetryEnv(), CSAUTO_API_TOKEN: token } });
+    const child = spawn(python, serveArgs, { cwd, env: { ...process.env, ...telemetryEnv(), CSAUTO_API_TOKEN: token }, windowsHide: true });
     const managed: ManagedServer = { child, state: { port, runsDir, token }, stopping: false };
 
     child.stdout.on("data", (data: Buffer) => channel.append(data.toString()));
@@ -261,6 +261,8 @@ export class ServerManager implements vscode.Disposable {
     managed.stopping = true;
     this.channelFor(runsDir).appendLine("[csauto] Stopping server...");
     const exited = new Promise<void>((resolve) => managed.child.once("exit", () => resolve()));
+    // On Windows every signal terminates the process at once. Runs it launched outlive it on
+    // every platform: csauto starts them in their own session or process group.
     managed.child.kill("SIGTERM");
     const timeout = delay(5_000).then(() => "timeout" as const);
     if ((await Promise.race([exited, timeout])) === "timeout") {
