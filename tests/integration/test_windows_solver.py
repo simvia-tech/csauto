@@ -38,7 +38,10 @@ def _campaign(study: Path, iterations: int, rows: int = 1) -> Path:
         if entry.name in {"RUNS", "README.md", "csauto.toml"}:
             continue
         target = study / entry.name
-        shutil.copytree(entry, target) if entry.is_dir() else shutil.copy(entry, target)
+        if entry.is_dir():
+            shutil.copytree(entry, target)
+        else:
+            shutil.copy(entry, target)
     lines = (study / "doe.csv").read_text(encoding="utf-8").splitlines()
     (study / "doe.csv").write_text("\n".join(lines[: rows + 1]) + "\n", encoding="utf-8")
     setup = study / "TEMPLATE" / "DATA" / "setup.xml"

@@ -407,6 +407,21 @@ def test_code_saturne_installations_are_listed_newest_first(tmp_path: Path, monk
     assert [path.parent.parent.name for path in candidates[1:]] == ["9.0.10", "9.0.2", "8.3.1"]
 
 
+def test_a_newer_machine_wide_code_saturne_wins_over_an_older_per_user_one(tmp_path: Path, monkeypatch) -> None:
+    from csauto.solvers import code_saturne
+
+    monkeypatch.setattr(code_saturne, "IS_WINDOWS", True)
+    monkeypatch.setattr(code_saturne, "windows_uninstall_locations", lambda _prefix: [])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "user"))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "machine"))
+    _windows_install(tmp_path / "user", "9.0.2")
+    (tmp_path / "machine" / "code_saturne" / "9.1.0" / "bin").mkdir(parents=True)
+
+    candidates = CodeSaturneAdapter().native_bin_candidates()
+
+    assert [path.parent.parent.name for path in candidates] == ["9.1.0", "9.0.2"]
+
+
 def test_code_saturne_has_no_installation_folders_outside_windows(monkeypatch) -> None:
     from csauto.solvers import code_saturne
 

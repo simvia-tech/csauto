@@ -56,11 +56,13 @@ async function registeredWindowsPythons(output: vscode.OutputChannel): Promise<s
       }
     }
   }
-  found.sort((a, b) => (b.version[0] ?? 0) - (a.version[0] ?? 0) || (b.version[1] ?? 0) - (a.version[1] ?? 0));
-  if (found.length) {
-    output.appendLine(`[csauto] Registered Pythons: ${found.map((entry) => entry.exe).join(", ")}`);
+  // Only absolute paths to existing files: a relative value would be looked up on PATH instead.
+  const usable = found.filter((entry) => path.isAbsolute(entry.exe) && fs.existsSync(entry.exe) && fs.statSync(entry.exe).isFile());
+  usable.sort((a, b) => (b.version[0] ?? 0) - (a.version[0] ?? 0) || (b.version[1] ?? 0) - (a.version[1] ?? 0));
+  if (usable.length) {
+    output.appendLine(`[csauto] Registered Pythons: ${usable.map((entry) => entry.exe).join(", ")}`);
   }
-  return found.map((entry) => entry.exe);
+  return usable.map((entry) => entry.exe);
 }
 
 export class RuntimeManager {

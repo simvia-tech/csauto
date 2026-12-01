@@ -738,6 +738,7 @@ def test_terminate_tree_sends_sigterm_then_returns_if_dead(monkeypatch) -> None:
 
     monkeypatch.setattr("os.killpg", fake_killpg)
     monkeypatch.setattr("csauto.platform.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform._group_alive", lambda _pgid: False)
 
     import signal
 
@@ -745,6 +746,37 @@ def test_terminate_tree_sends_sigterm_then_returns_if_dead(monkeypatch) -> None:
 
     assert len(signals_sent) == 1
     assert signals_sent[0] == (42, signal.SIGTERM)
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
+def test_terminate_tree_kills_the_group_when_only_the_leader_ended(monkeypatch) -> None:
+    """The wrapper died of SIGTERM but the solver it started ignores it: SIGKILL reaches the rest of the group."""
+    import signal
+
+    signals_sent: list[tuple[int, int]] = []
+    monkeypatch.setattr("os.killpg", lambda pid, sig: signals_sent.append((pid, sig)))
+    monkeypatch.setattr("csauto.platform.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform._group_alive", lambda _pgid: True)
+    monkeypatch.setattr("csauto.platform.time.sleep", lambda _s: None)
+
+    terminate_tree(42, grace=0.0)
+
+    assert signals_sent == [(42, signal.SIGTERM), (42, signal.SIGKILL)]
+
+
+def test_terminate_tree_reports_a_windows_run_that_survived_taskkill(monkeypatch) -> None:
+    """A stop that did not happen must not be recorded: the caller keeps the case RUNNING."""
+    from csauto import platform
+
+    clock = iter(range(0, 1000, 5))
+    monkeypatch.setattr(platform, "IS_WINDOWS", True)
+    monkeypatch.setattr(platform, "_win_taskkill", lambda _pid: None)
+    monkeypatch.setattr(platform, "is_process_alive", lambda _pid, **_kw: True)
+    monkeypatch.setattr(platform.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(platform.time, "sleep", lambda _s: None)
+
+    with pytest.raises(OSError, match="still running after taskkill"):
+        terminate_tree(42)
 
 
 @pytest.mark.skipif(IS_WINDOWS, reason="process groups and signals are POSIX")
@@ -795,6 +827,7 @@ def test_terminate_tree_falls_back_to_kill_on_permission_error(monkeypatch) -> N
     monkeypatch.setattr("os.killpg", fake_killpg)
     monkeypatch.setattr("os.kill", fake_kill)
     monkeypatch.setattr("csauto.platform.is_process_alive", lambda _pid, **_kw: False)
+    monkeypatch.setattr("csauto.platform._group_alive", lambda _pgid: False)
 
     terminate_tree(42, grace=0.5)
 

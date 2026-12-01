@@ -119,7 +119,9 @@ def link_dir(link: Path, target: Path) -> None:
 
     Windows only lets administrators and Developer Mode create symbolic links;
     a junction needs no privilege and serves the same purpose for a local
-    directory. Raises OSError when neither can be made (the caller copies).
+    directory. It is made through the Win32 API (CPython's _winapi, as its own
+    tests do), never through a shell, which would read characters such as &
+    in the paths. Raises OSError when neither can be made (the caller copies).
     """
     try:
         link.symlink_to(target, target_is_directory=True)
@@ -127,15 +129,14 @@ def link_dir(link: Path, target: Path) -> None:
     except OSError:
         if not IS_WINDOWS:
             raise
-    proc = subprocess.run(
-        ["cmd", "/c", "mklink", "/J", str(link), str(target)],
-        capture_output=True,
-        check=False,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    if proc.returncode != 0 or not _is_junction(link):
-        message = proc.stderr.decode(errors="replace").strip() or proc.stdout.decode(errors="replace").strip()
-        raise OSError(f"cannot link {link} to {target}: {message or f'mklink exit code {proc.returncode}'}")
+    import _winapi
+
+    create_junction = getattr(_winapi, "CreateJunction", None)
+    if create_junction is None:
+        raise OSError(f"cannot link {link} to {target}: no junction support in this Python")
+    create_junction(str(Path(target).resolve()), str(link))
+    if not _is_junction(link):
+        raise OSError(f"cannot link {link} to {target}: the junction was not created")
 
 
 def is_dir_link(path: Path) -> bool:
@@ -320,14 +321,22 @@ def _posix_is_alive(pid: int) -> bool:
 def terminate_tree(pid: int, grace: float = 1.0) -> None:
     """Best-effort stop of a run: the process started by spawn_detached and everything it started.
 
-    POSIX: SIGTERM to the process group, then SIGKILL after `grace` seconds.
+    POSIX: SIGTERM to the process group, then SIGKILL to what is left of the
+    group after `grace` seconds: a solver that ignores SIGTERM does not
+    outlive the wrapper that started it.
     Windows: `taskkill /T /F` at once. A console program in a group of its
     own cannot be asked to stop from outside its console, so there is nothing
     gentler to try first; solvers have their own way to stop cleanly (the
-    adapter's control actions).
+    adapter's control actions). Raises OSError when the run is still there
+    afterwards, so the caller does not record a stop that did not happen.
     """
     if IS_WINDOWS:
         _win_taskkill(pid)
+        deadline = time.monotonic() + max(grace, 10.0)
+        while is_process_alive(pid):
+            if time.monotonic() > deadline:
+                raise OSError(f"process {pid} is still running after taskkill")
+            time.sleep(0.1)
         return
     try:
         os.killpg(pid, signal.SIGTERM)
@@ -338,7 +347,9 @@ def terminate_tree(pid: int, grace: float = 1.0) -> None:
 
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:
-        if not is_process_alive(pid):
+        # The leader first: is_process_alive reaps it when it is our child,
+        # so the group check below does not count it as a zombie member.
+        if not is_process_alive(pid) and not _group_alive(pid):
             return
         time.sleep(0.1)
 
@@ -348,6 +359,19 @@ def terminate_tree(pid: int, grace: float = 1.0) -> None:
         return
     except OSError:
         os.kill(pid, signal.SIGKILL)
+
+
+def _group_alive(pgid: int) -> bool:
+    """Whether any process is left in the process group `pgid` (POSIX)."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +434,7 @@ def _win_creation_time(pid: int) -> int | None:
 
 
 def _win_taskkill(pid: int) -> None:
+    # Its exit status is not enough (a tree may be partly killed): terminate_tree checks the result.
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         subprocess.run(
             ["taskkill", "/T", "/F", "/PID", str(pid)],

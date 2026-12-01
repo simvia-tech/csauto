@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from csauto import _exitwrap
 from csauto.platform import (
     IS_WINDOWS,
     available_memory_percent,
@@ -147,3 +148,66 @@ def test_a_dir_link_is_made_and_removed_without_touching_its_target(tmp_path: Pa
     remove_dir_link(link)
     assert not link.exists() and not is_dir_link(link)
     assert (target / "mesh.med").read_text(encoding="utf-8") == "mesh"
+
+
+def test_the_wrapper_main_records_each_outcome(tmp_path: Path, monkeypatch, capsys) -> None:
+    """The same cases as above, in this process, so coverage sees the wrapper's code."""
+    monkeypatch.chdir(tmp_path)
+    exit_file = tmp_path / EXIT_FILE
+
+    assert _exitwrap.main([str(exit_file), sys.executable, "-c", "pass"]) == 0
+    assert exit_file.read_text(encoding="utf-8") == "0\n"
+    assert _exitwrap.main([str(exit_file), sys.executable, "-c", "raise SystemExit(5)"]) == 5
+    assert exit_file.read_text(encoding="utf-8") == "5\n"
+    assert _exitwrap.main([str(exit_file), str(tmp_path / "no-such-solver")]) == _exitwrap.CANNOT_START
+    assert "cannot start" in capsys.readouterr().err
+    assert _exitwrap.main([str(exit_file)]) == 2  # no command: usage
+    assert "usage" in capsys.readouterr().err
+    # An exit file that cannot be written does not hide the command's status.
+    assert _exitwrap.main([str(tmp_path / "missing" / EXIT_FILE), sys.executable, "-c", "raise SystemExit(4)"]) == 4
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="signals are POSIX")
+def test_the_wrapper_main_records_a_signal_as_a_shell_would(tmp_path: Path) -> None:
+    code = _exitwrap.main(
+        [str(tmp_path / EXIT_FILE), sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"]
+    )
+    assert code == 143
+
+
+@pytest.mark.skipif(IS_WINDOWS, reason="signals are POSIX")
+def test_a_solver_ignoring_sigterm_does_not_outlive_the_stop(tmp_path: Path) -> None:
+    pid_file = tmp_path / "solver.pid"
+    stubborn = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+    child = (
+        "import subprocess, sys, time;"
+        f"p = subprocess.Popen([sys.executable, '-c', {stubborn!r}]);"
+        f"open({str(pid_file)!r}, 'w').write(str(p.pid));"
+        "p.wait()"
+    )
+    proc = spawn_detached(with_exit_code([sys.executable, "-c", child], EXIT_FILE), cwd=tmp_path)
+    deadline = time.monotonic() + 10
+    while not pid_file.is_file() or not pid_file.read_text():
+        assert time.monotonic() < deadline, "solver never started"
+        time.sleep(0.05)
+    time.sleep(0.3)  # let it install its SIGTERM handler
+    solver_pid = int(pid_file.read_text())
+
+    terminate_tree(proc.pid, grace=1.0)
+    proc.wait(timeout=10)
+
+    assert _wait_dead(solver_pid), "the solver ignoring SIGTERM survived the stop"
+
+
+def test_a_dir_link_works_with_shell_characters_in_its_path(tmp_path: Path) -> None:
+    """No shell reads the paths: & and spaces are plain characters (cmd /c mklink would split on &)."""
+    target = tmp_path / "R&D data" / "MESH"
+    target.mkdir(parents=True)
+    (target / "mesh.med").write_text("mesh", encoding="utf-8")
+    link = tmp_path / "R&D data" / "RUNS" / "MESH"
+    link.parent.mkdir()
+
+    link_dir(link, target)
+
+    assert is_dir_link(link)
+    assert (link / "mesh.med").read_text(encoding="utf-8") == "mesh"

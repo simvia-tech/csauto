@@ -469,19 +469,22 @@ class CodeSaturneAdapter(SolverAdapter):
 
         It installs per user under %LOCALAPPDATA%\\Programs by default and does not
         touch PATH; an installation listed with its folder in "Installed apps"
-        comes first, as the user may have installed it anywhere.
+        comes first, as the user may have installed it anywhere. The versions of
+        the per-user and machine-wide folders are sorted together: a newer
+        machine-wide install wins over an older per-user one.
         """
         if not IS_WINDOWS:
             return []
         roots = windows_uninstall_locations("code_saturne")
+        versions: list[Path] = []
         for env_name, sub_path in (("LOCALAPPDATA", ("Programs", "code_saturne")), ("ProgramFiles", ("code_saturne",))):
             base = os.environ.get(env_name)
             if not base:
                 continue
-            parent = Path(base).joinpath(*sub_path)
             with contextlib.suppress(OSError):
-                versions = [child for child in parent.iterdir() if child.is_dir()]
-                roots.extend(sorted(versions, key=lambda child: _version_key(child.name), reverse=True))
+                versions.extend(child for child in Path(base).joinpath(*sub_path).iterdir() if child.is_dir())
+        # sorted() is stable: at equal versions the per-user folder, listed first, stays first.
+        roots.extend(sorted(versions, key=lambda child: _version_key(child.name), reverse=True))
         return [root / "bin" / "code_saturne.bat" for root in roots]
 
     def build_slurm_script(
