@@ -17,10 +17,8 @@ from csauto.execution import (
 from csauto.solvers.code_saturne import CodeSaturneAdapter
 
 
-def test_resolve_runtime_auto_prefers_solver_bin(tmp_path: Path, monkeypatch) -> None:
-    saturne = tmp_path / "code_saturne"
-    saturne.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    saturne.chmod(0o755)
+def test_resolve_runtime_auto_prefers_solver_bin(tmp_path: Path, monkeypatch, fake_program) -> None:
+    saturne = fake_program(tmp_path / "code_saturne")
     monkeypatch.setattr("csauto.execution.shutil.which", lambda name: "/bin/docker" if name == "docker" else None)
 
     selection = resolve_runtime(
@@ -350,3 +348,80 @@ def test_check_shared_dir_symlinks_refuses_targets_under_the_container_root(tmp_
     with pytest.raises(RuntimeError, match="collides with the campaign mount point"):
         check_shared_dir_symlinks(runs_dir, RUNTIME_DOCKER, ("MESH",), container_root=str(mesh.parent.resolve()))
     check_shared_dir_symlinks(runs_dir, RUNTIME_DOCKER, ("MESH",), container_root="/csauto")
+
+
+# ---------------------------------------------------------------------------
+# Finding the native solver (Windows installers do not touch PATH)
+# ---------------------------------------------------------------------------
+
+
+def _windows_install(root: Path, version: str) -> Path:
+    bin_dir = root / "Programs" / "code_saturne" / version / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "code_saturne").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    bat = bin_dir / "code_saturne.bat"
+    bat.write_text("@echo off\n", encoding="utf-8")
+    return bat
+
+
+def test_windows_program_prefers_the_batch_file_beside_a_script(tmp_path: Path, monkeypatch) -> None:
+    from csauto.platform import windows_program
+
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    bat = _windows_install(tmp_path, "9.0.2")
+    script = bat.with_suffix("")
+    assert windows_program(script) == bat
+    assert windows_program(bat) == bat
+    lonely = tmp_path / "run_tool"
+    lonely.write_text("", encoding="utf-8")
+    assert windows_program(lonely) is None
+
+
+def test_a_configured_script_resolves_to_its_batch_file_on_windows(tmp_path: Path, monkeypatch) -> None:
+    from csauto import execution
+
+    monkeypatch.setattr(execution, "IS_WINDOWS", True)
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    bat = _windows_install(tmp_path, "9.0.2")
+    adapter = CodeSaturneAdapter()
+    assert execution.resolve_solver_bin(str(bat.with_suffix("")), adapter) == str(bat.resolve())
+    lonely = tmp_path / "code_saturne"
+    lonely.write_text("", encoding="utf-8")
+    with pytest.raises(PermissionError, match="Not a program Windows can start"):
+        execution.resolve_solver_bin(str(lonely), adapter)
+
+
+def test_code_saturne_installations_are_listed_newest_first(tmp_path: Path, monkeypatch) -> None:
+    from csauto.solvers import code_saturne
+
+    monkeypatch.setattr(code_saturne, "IS_WINDOWS", True)
+    monkeypatch.setattr(code_saturne, "windows_uninstall_locations", lambda _prefix: [tmp_path / "custom"])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.delenv("ProgramFiles", raising=False)
+    for version in ("8.3.1", "9.0.10", "9.0.2"):
+        _windows_install(tmp_path, version)
+
+    candidates = CodeSaturneAdapter().native_bin_candidates()
+
+    assert candidates[0] == tmp_path / "custom" / "bin" / "code_saturne.bat"  # listed in "Installed apps"
+    assert [path.parent.parent.name for path in candidates[1:]] == ["9.0.10", "9.0.2", "8.3.1"]
+
+
+def test_code_saturne_has_no_installation_folders_outside_windows(monkeypatch) -> None:
+    from csauto.solvers import code_saturne
+
+    monkeypatch.setattr(code_saturne, "IS_WINDOWS", False)
+    assert CodeSaturneAdapter().native_bin_candidates() == []
+
+
+def test_the_native_runtime_finds_an_installation_outside_path(tmp_path: Path, monkeypatch) -> None:
+    from csauto import execution
+
+    bat = _windows_install(tmp_path, "9.0.2")
+    adapter = CodeSaturneAdapter()
+    monkeypatch.setattr("csauto.execution.shutil.which", lambda _name: None)
+    monkeypatch.setattr(type(adapter), "native_bin_candidates", lambda self: [tmp_path / "missing.bat", bat])
+
+    assert execution.find_native_bin(adapter) == str(bat)
+    selection = execution.resolve_runtime(runtime="native", adapter=adapter)
+    assert selection.solver_bin == str(bat)

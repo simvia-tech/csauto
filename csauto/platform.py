@@ -161,6 +161,64 @@ def _is_junction(path: Path) -> bool:
     return getattr(info, "st_reparse_tag", None) == stat.IO_REPARSE_TAG_MOUNT_POINT
 
 
+# Programs Windows starts directly, when PATHEXT is not set.
+_DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD"
+
+
+def windows_program(path: Path) -> Path | None:
+    """The file Windows can start for `path`: itself when its extension is in PATHEXT, else a sibling with one.
+
+    A Python launcher without extension (bin/solver) is not a program for
+    Windows: the batch file next to it (bin/solver.bat) is what runs it. None when there is nothing to start.
+    """
+    extensions = [ext.lower() for ext in os.environ.get("PATHEXT", _DEFAULT_PATHEXT).split(";") if ext]
+    if path.suffix.lower() in extensions and path.is_file():
+        return path
+    for ext in extensions:
+        sibling = path.with_name(path.name + ext)
+        if sibling.is_file():
+            return sibling
+    return None
+
+
+def windows_uninstall_locations(display_name_prefix: str) -> list[Path]:
+    """InstallLocation of the programs listed in "Installed apps" whose name starts with the prefix.
+
+    Per-user entries first, then machine-wide ones; entries without an
+    InstallLocation (an MSI that does not set ARPINSTALLLOCATION) are left out.
+    Empty on other systems.
+    """
+    if not IS_WINDOWS:
+        return []
+    import winreg
+
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    views = [
+        (winreg.HKEY_CURRENT_USER, 0),
+        (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY),
+        (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY),
+    ]
+    found: list[Path] = []
+    for root, view in views:
+        try:
+            uninstall = winreg.OpenKey(root, key_path, 0, winreg.KEY_READ | view)
+        except OSError:
+            continue
+        with uninstall:
+            for index in range(winreg.QueryInfoKey(uninstall)[0]):
+                try:
+                    with winreg.OpenKey(uninstall, winreg.EnumKey(uninstall, index)) as entry:
+                        name = str(winreg.QueryValueEx(entry, "DisplayName")[0])
+                        location = str(winreg.QueryValueEx(entry, "InstallLocation")[0]).strip()
+                except OSError:
+                    continue
+                if name.lower().startswith(display_name_prefix.lower()) and location:
+                    path = Path(location)
+                    if path not in found:
+                        found.append(path)
+    return found
+
+
 def available_memory_percent() -> float | None:
     """Share of the RAM available for new processes, or None when unknown (macOS)."""
     if IS_WINDOWS:

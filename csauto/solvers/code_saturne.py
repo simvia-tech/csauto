@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
+import os
 import re
 import shlex
 from collections import deque
@@ -18,6 +20,7 @@ from ..execution import (
 )
 from ..logs import is_recent, parse_start_time, read_tail_lines, scan_outcome
 from ..pathutil import is_within_root
+from ..platform import IS_WINDOWS, windows_uninstall_locations
 from ..probes import list_run_csv_files, locate_run_csv_files
 from ..registry import STATUS_FAILED
 from ..svg_utils import as_float
@@ -337,6 +340,11 @@ def _require_positive_restart_value(
     return v
 
 
+def _version_key(name: str) -> tuple[int, ...]:
+    """9.0.10 after 9.0.2: the numbers of a version folder name, for sorting (non-numeric parts count as 0)."""
+    return tuple(int(part) if part.isdigit() else 0 for part in re.split(r"[.\-_]", name))
+
+
 class CodeSaturneAdapter(SolverAdapter):
     name: ClassVar[str] = "code_saturne"
     description: ClassVar[str] = "CFD: setup.xml cases, run with code_saturne"
@@ -455,6 +463,26 @@ class CodeSaturneAdapter(SolverAdapter):
 
     def gui_argv(self, setup_path: str) -> list[str]:
         return ["gui", setup_path]
+
+    def native_bin_candidates(self) -> list[Path]:
+        """The Windows installer's folders (<root>/code_saturne/<version>), newest version first.
+
+        It installs per user under %LOCALAPPDATA%\\Programs by default and does not
+        touch PATH; an installation listed with its folder in "Installed apps"
+        comes first, as the user may have installed it anywhere.
+        """
+        if not IS_WINDOWS:
+            return []
+        roots = windows_uninstall_locations("code_saturne")
+        for env_name, sub_path in (("LOCALAPPDATA", ("Programs", "code_saturne")), ("ProgramFiles", ("code_saturne",))):
+            base = os.environ.get(env_name)
+            if not base:
+                continue
+            parent = Path(base).joinpath(*sub_path)
+            with contextlib.suppress(OSError):
+                versions = [child for child in parent.iterdir() if child.is_dir()]
+                roots.extend(sorted(versions, key=lambda child: _version_key(child.name), reverse=True))
+        return [root / "bin" / "code_saturne.bat" for root in roots]
 
     def build_slurm_script(
         self,

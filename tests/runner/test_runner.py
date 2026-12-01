@@ -80,11 +80,9 @@ def test_run_cases_docker_rejects_broken_mesh_symlink(monkeypatch, runs_dir: Pat
         )
 
 
-def test_run_cases_native_runtime_updates_registry(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_native_runtime_updates_registry(monkeypatch, runs_dir: Path, case_factory, fake_program) -> None:
     case_factory(runs_dir, "case0001")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     class DummyProc:
         def __init__(self, pid: int = 23456) -> None:
@@ -122,7 +120,7 @@ def test_run_cases_native_runtime_updates_registry(monkeypatch, runs_dir: Path, 
     assert popen_calls[0][3:6] == [".csauto.exitcode", str(solver_bin.resolve()), "run"]
 
 
-def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_factory, fake_program) -> None:
     case_dir = case_factory(runs_dir, "case0001")
     checkpoint_dir = case_dir / "RESU" / "001" / "checkpoint"
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -131,9 +129,7 @@ def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_f
         "Checkpoint at iteration 500, physical time         5.00000\n",
         encoding="utf-8",
     )
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     class DummyProc:
         def __init__(self, pid: int = 34567) -> None:
@@ -170,11 +166,9 @@ def test_run_cases_restart_adds_restart_args(monkeypatch, runs_dir: Path, case_f
     assert ";" not in param_arg
 
 
-def test_run_cases_slurm_scheduler_submits_job(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_slurm_scheduler_submits_job(monkeypatch, runs_dir: Path, case_factory, fake_program) -> None:
     case_dir = case_factory(runs_dir, "case0001")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
     mpi_opts = "--mca btl vader,self,tcp --bind-to core"
 
     monkeypatch.setenv("CSAUTO_USE_SLURM", "1")
@@ -353,12 +347,12 @@ def test_run_cases_singularity_runtime_can_submit_via_slurm_with_cleanenv(
     assert str(sif_path.resolve()) in script_text
 
 
-def test_run_cases_respects_max_parallel_with_slurm_jobs(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_run_cases_respects_max_parallel_with_slurm_jobs(
+    monkeypatch, runs_dir: Path, case_factory, fake_program
+) -> None:
     case1 = case_factory(runs_dir, "case0001")
     case_factory(runs_dir, "case0002")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     with registry_transaction(runs_dir) as registry:
         update_case(
@@ -399,12 +393,11 @@ def test_run_cases_serializes_concurrent_launchers(
     monkeypatch,
     runs_dir: Path,
     case_factory,
+    fake_program,
 ) -> None:
     case_factory(runs_dir, "case0001")
     case_factory(runs_dir, "case0002")
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     class DummyProc:
         def __init__(self, pid: int) -> None:
@@ -1211,7 +1204,9 @@ def test_a_pid_owned_by_another_user_is_still_checked_by_identity(monkeypatch) -
     assert platform.is_process_alive(4242, identity="boot:1")
 
 
-def test_a_refused_launch_restores_the_case_and_continues_the_batch(monkeypatch, runs_dir: Path, case_factory) -> None:
+def test_a_refused_launch_restores_the_case_and_continues_the_batch(
+    monkeypatch, runs_dir: Path, case_factory, fake_program
+) -> None:
     for case_id in ("case0001", "case0002"):
         case_factory(runs_dir, case_id)
     with registry_transaction(runs_dir) as registry:
@@ -1227,9 +1222,7 @@ def test_a_refused_launch_restores_the_case_and_continues_the_batch(monkeypatch,
 
     monkeypatch.setattr("csauto.solvers.code_saturne.CodeSaturneAdapter.build_restart_args", restart_stub)
     monkeypatch.setattr("csauto.runner._launch_local", lambda case_dir, case_id, *_a: started.append("launched"))
-    solver_bin = runs_dir / "code_saturne"
-    solver_bin.write_text("#!/bin/sh\n", encoding="utf-8")
-    solver_bin.chmod(0o755)
+    solver_bin = fake_program(runs_dir / "code_saturne")
 
     with pytest.raises(RuntimeError, match="1 case\\(s\\) not launched: case0001: No checkpoint"):
         run_cases(runs_dir, 1, 1, 1, runtime="native", solver_bin=str(solver_bin), restart=True, source="test")

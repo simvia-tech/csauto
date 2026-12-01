@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from csauto.platform import IS_WINDOWS
+
 # Tests spawn the CLI/serve command directly; without this, every such run
 # would fire a real telemetry ping to the production endpoint. Set as a
 # module-level env var (not a fixture) so it's also inherited by the
@@ -69,6 +71,22 @@ def write_registry(runs_dir: Path, case_id: str, case_dir: Path, status: str = "
         }
     }
     (runs_dir / "registry.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def make_fake_program(path: Path) -> Path:
+    """A solver executable that exits 0: a shell script, or on Windows a batch file (path + ".bat")."""
+    if IS_WINDOWS:
+        path = path.with_name(path.name + ".bat")
+        path.write_text("@exit /b 0\r\n", encoding="utf-8")
+        return path
+    path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.fixture()
+def fake_program() -> callable:
+    return make_fake_program
 
 
 @pytest.fixture()

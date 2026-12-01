@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+- Windows: the native runtime finds code_saturne installed by its Windows installer, which does not touch PATH: under `%LOCALAPPDATA%\Programs\code_saturne\<version>` (its default) or `%ProgramFiles%\code_saturne\<version>`, newest version first, or the folder "Installed apps" records for it when the installer records one (the 9.0.2 installer does not). `csauto doctor` names the installation found, and New Campaign offers it and writes its path in `csauto.toml`, so the campaign keeps that version. For solver adapter authors: an optional `native_bin_candidates()` hook lists such installation folders
+- Windows: a `solver_bin` pointing at a script without extension (`bin\code_saturne`) runs the batch file beside it (`code_saturne.bat`), which Windows can start; `csauto doctor` reports a file Windows cannot start
+
 ### Changed
 - Local runs (native, Docker, Apptainer) start through a small Python wrapper, run in isolated mode, that records the exit status in `.csauto.exitcode`, instead of `nohup sh -c`. Nothing changes for the user on Linux and macOS; it is the first step towards running native solvers on Windows, where neither `nohup` nor `sh` exist. Process handling (start, liveness, stop) now lives in `csauto/platform.py`, with a Windows implementation (process groups, Win32 API, `taskkill /T`)
 - A run's input is now empty instead of the terminal `csauto run` was started from

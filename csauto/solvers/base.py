@@ -248,6 +248,15 @@ class SolverAdapter(ABC):
         use. `run_args` are extra arguments, such as those of build_restart_args.
         """
 
+    def native_bin_candidates(self) -> list[Path]:
+        """Installations of the solver outside PATH, best first: where the native runtime looks next.
+
+        For installers that do not put the solver on PATH (Windows ones, for
+        instance). csauto takes the first that exists, after a PATH lookup of
+        native_bin_name; none by default.
+        """
+        return []
+
     def prepare_launch(self, case_dir: Path, nprocs: int, nt: int) -> None:
         """Called before each launch, to write derived files or create folders.
 

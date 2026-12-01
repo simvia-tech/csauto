@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .doe import collect_template_variables
-from .execution import RUNTIME_DOCKER, RUNTIME_NATIVE, RUNTIME_SINGULARITY
+from .execution import RUNTIME_DOCKER, RUNTIME_NATIVE, RUNTIME_SINGULARITY, find_native_bin
 from .platform import link_dir
 from .registry import write_campaign_settings, write_campaign_solver
 from .solvers import available_solvers, get_solver_adapter
@@ -40,7 +40,7 @@ def example_path(adapter: SolverAdapter) -> Path | None:
 
 def _found_runtimes(adapter: SolverAdapter) -> list[str]:
     found = []
-    if shutil.which(adapter.native_bin_name):
+    if find_native_bin(adapter):
         found.append(RUNTIME_NATIVE)
     if shutil.which("docker"):
         found.append(RUNTIME_DOCKER)
@@ -63,6 +63,9 @@ def list_solvers() -> list[dict[str, Any]]:
                 "runtimes": sorted(adapter.supported_runtimes),
                 "default_docker_image": adapter.default_docker_image,
                 "native_bin_name": adapter.native_bin_name,
+                # Where the native runtime finds it: in PATH, or in an installation folder ("" when not found).
+                "native_bin_path": find_native_bin(adapter) or "",
+                "native_bin_in_path": bool(shutil.which(adapter.native_bin_name)),
                 "found_runtimes": _found_runtimes(adapter),
                 "has_example": example_path(adapter) is not None,
                 "inputs": [spec._asdict() for spec in adapter.case_inputs],

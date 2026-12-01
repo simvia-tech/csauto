@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .docker import build_gui_command, build_run_command
-from .platform import is_dir_link
+from .platform import IS_WINDOWS, is_dir_link, windows_program
 
 if TYPE_CHECKING:
     from .solvers.base import SolverAdapter
@@ -50,20 +50,40 @@ def _resolve_executable(name_or_path: str) -> str | None:
         return None
     path = Path(name_or_path).expanduser()
     if path.is_file():
+        if IS_WINDOWS:
+            program = windows_program(path)
+            if program is None:
+                raise PermissionError(f"Not a program Windows can start (no .exe, .bat or .cmd): {path}")
+            return str(program.resolve())
         if not os.access(path, os.X_OK):
             raise PermissionError(f"File is not executable: {path}")
         return str(path.resolve())
     return shutil.which(name_or_path)
 
 
-def resolve_solver_bin(solver_bin: str | None, bin_name: str) -> str | None:
-    """Resolve the native solver binary, falling back to a PATH lookup of `bin_name`."""
+def find_native_bin(adapter: SolverAdapter) -> str | None:
+    """The solver's native executable: native_bin_name in PATH, else the adapter's first installation found.
+
+    On Windows shutil.which only matches PATHEXT programs: solver.bat, never the
+    script without extension beside it.
+    """
+    found = shutil.which(adapter.native_bin_name)
+    if found:
+        return found
+    for candidate in adapter.native_bin_candidates():
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def resolve_solver_bin(solver_bin: str | None, adapter: SolverAdapter) -> str | None:
+    """The configured native solver binary, else the one find_native_bin finds."""
     if solver_bin:
         resolved = _resolve_executable(solver_bin)
         if resolved:
             return resolved
-        raise FileNotFoundError(f"{bin_name} executable not found: {solver_bin}")
-    return shutil.which(bin_name)
+        raise FileNotFoundError(f"{adapter.native_bin_name} executable not found: {solver_bin}")
+    return find_native_bin(adapter)
 
 
 def resolve_singularity_bin(singularity_bin: str | None) -> str | None:
@@ -118,9 +138,9 @@ def resolve_runtime(
         raise ValueError(f"Solver {adapter.name!r} does not support the {selected} runtime (supported: {choices}).")
 
     def native_selection(bin_hint: str | None) -> RuntimeSelection:
-        resolved = resolve_solver_bin(bin_hint, bin_name=bin_name)
+        resolved = resolve_solver_bin(bin_hint, adapter)
         if not resolved:
-            raise FileNotFoundError(f"{bin_name} executable not found in PATH.")
+            raise FileNotFoundError(f"{bin_name} executable not found in PATH or in a known installation folder.")
         return RuntimeSelection(
             runtime=RUNTIME_NATIVE,
             docker_image=docker_image,
@@ -160,7 +180,7 @@ def resolve_runtime(
         return singularity_selection()
     if shutil.which("docker") and RUNTIME_DOCKER in supported and docker_image:
         return RuntimeSelection(runtime=RUNTIME_DOCKER, docker_image=docker_image)
-    resolved_native = resolve_solver_bin(None, bin_name=bin_name) if RUNTIME_NATIVE in supported else None
+    resolved_native = resolve_solver_bin(None, adapter) if RUNTIME_NATIVE in supported else None
     if resolved_native:
         return RuntimeSelection(
             runtime=RUNTIME_NATIVE,
