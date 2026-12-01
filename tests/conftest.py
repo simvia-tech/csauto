@@ -46,6 +46,12 @@ def _no_docker_image_probe(request, monkeypatch) -> None:
         monkeypatch.setattr("csauto.docker.image_entrypoint", lambda image, solver_bin: None)
 
 
+@pytest.fixture(autouse=True)
+def _host_memory_unknown(monkeypatch) -> None:
+    """Launch slots must not depend on the RAM free on the test machine; memory tests set it themselves."""
+    monkeypatch.setattr("csauto.runner.available_memory_percent", lambda: None)
+
+
 @pytest.fixture()
 def runs_dir(tmp_path: Path) -> Path:
     runs_dir = tmp_path / "RUNS"

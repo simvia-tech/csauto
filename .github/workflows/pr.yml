@@ -60,11 +60,11 @@ jobs:
           name: reports-python
           path: reports/
 
-  # Native Windows support is in progress: the job reports, it does not block yet.
+  # Native Windows (code_saturne from its Windows installer). The solver itself
+  # is tested by the opt-in tests/integration/test_windows_solver.py.
   test-windows:
     if: github.event_name != 'schedule'
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 

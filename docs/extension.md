@@ -10,11 +10,11 @@ Install **csauto** from the [VS Code Marketplace](https://marketplace.visualstud
 code --install-extension simvia.csauto
 ```
 
-Then open a folder, click the **csauto** icon in the activity bar, and create a campaign with **New Campaign…**, or open the dashboard of a campaign the folder already holds. With Remote-SSH or WSL, install the extension on the remote side. Windows is supported through WSL.
+Then open a folder, click the **csauto** icon in the activity bar, and create a campaign with **New Campaign…**, or open the dashboard of a campaign the folder already holds. With Remote-SSH or WSL, install the extension on the remote side. On Windows the extension runs directly for code_saturne installed by its Windows installer, or in a WSL window for the other solvers and runtimes (see [Installation](./installation.md#windows)).
 
-The Marketplace serves the package for your platform (`linux-x64`, `linux-arm64`, `darwin-arm64` or `darwin-x64`) with csauto's Python dependencies included, so the setup works offline. For a machine without Marketplace access, download the matching `.vsix` from the [releases page](https://github.com/simvia-tech/csauto/releases) and run **Extensions: Install from VSIX**. The generic `csauto-<version>.vsix` downloads the dependencies from PyPI instead.
+The Marketplace serves the package for your platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64` or `win32-x64`) with csauto's Python dependencies included, so the setup works offline. For a machine without Marketplace access, download the matching `.vsix` from the [releases page](https://github.com/simvia-tech/csauto/releases) and run **Extensions: Install from VSIX**. The generic `csauto-<version>.vsix` downloads the dependencies from PyPI instead.
 
-Python 3.11+ must be available on the machine. On first use the extension creates a private Python environment in its storage and installs the csauto it ships with, so extension and engine versions never drift. Each WSL distribution or remote host gets its own.
+Python 3.11+ must be available on the machine (on Windows, the extension finds it through the `py` launcher or the registry, without PATH). On first use the extension creates a private Python environment in its storage and installs the csauto it ships with, so extension and engine versions never drift. Each WSL distribution or remote host gets its own.
 
 The **Setup Guide** (a VS Code walkthrough, opened on install and available from the Setup view) checks what csauto needs, one step each with a fix: Python 3.11 or newer, Python's `venv` module (a separate `python3.X-venv` package on Debian and Ubuntu), csauto's environment, then the solvers (Docker running, the solver on the PATH, or Apptainer/Singularity), then a first campaign.
 
