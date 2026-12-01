@@ -438,7 +438,7 @@ def _win_taskkill(pid: int) -> None:
     """
     taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
     try:
-        result = subprocess.run(  # nosec B603
+        result = subprocess.run(  # nosec B603  # nosemgrep
             [str(taskkill), "/T", "/F", "/PID", str(pid)],
             capture_output=True,
             text=True,

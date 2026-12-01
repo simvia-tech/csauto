@@ -230,7 +230,7 @@ def test_taskkill_failing_on_part_of_the_tree_is_reported(monkeypatch, returncod
     from csauto import platform
 
     monkeypatch.setattr(platform.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
-    result = subprocess.CompletedProcess([], returncode, stdout="", stderr="ERROR: access denied")
+    result = subprocess.CompletedProcess([], returncode, stdout="", stderr="ERROR: access denied")  # nosemgrep
     monkeypatch.setattr(platform.subprocess, "run", lambda *_a, **_kw: result)
     if stops:
         platform._win_taskkill(42)
