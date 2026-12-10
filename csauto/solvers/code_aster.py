@@ -2,14 +2,15 @@
 
 Runs ``run_aster`` on the case's ``.export`` file, from inside the case folder.
 In containers the image's environment is activated first (``container_setup``);
-natively, ``run_aster`` must be on PATH (or set as ``solver_bin``). Results go
-straight into ``RESU/``, so each case holds one run. The outcome is the
-``DIAGNOSTIC JOB`` line run_aster prints on its standard output, which csauto
-saves in ``csauto.stdout``.
+natively, ``run_aster`` is found on PATH, else in the Windows installer's
+folder (or set as ``solver_bin``). Results go straight into ``RESU/``, so each
+case holds one run. The outcome is the ``DIAGNOSTIC JOB`` line run_aster prints
+on its standard output, which csauto saves in ``csauto.stdout``.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from ..logs import scan_outcome
+from ..platform import IS_WINDOWS, windows_uninstall_locations
 from .base import CaseInput, CompareKind, SolverAdapter
 
 EXPORT_GLOB = "*.export"
@@ -158,6 +160,22 @@ class CodeAsterAdapter(SolverAdapter):
 
     def run_argv(self, case_dir: Path, nprocs: int, nt: int, run_args: Sequence[str] | None = None) -> list[str]:
         return [RUN_EXPORT_NAME, *(str(arg) for arg in run_args or () if str(arg) != "")]
+
+    def native_bin_candidates(self) -> list[Path]:
+        """The Windows MSI's environment wrapper, <root>/bin/run_aster.bat.
+
+        The MSI installs per user under %LOCALAPPDATA%\\code_aster and does not
+        touch PATH; a folder listed in "Installed apps" comes first. The bare
+        launcher in <root>/codeaster-dist/bin fails without the wrapper's environment.
+        """
+        if not IS_WINDOWS:
+            return []
+        roots = windows_uninstall_locations("code_aster")
+        for env_name in ("LOCALAPPDATA", "ProgramFiles"):
+            base = os.environ.get(env_name)
+            if base and Path(base, "code_aster") not in roots:
+                roots.append(Path(base, "code_aster"))
+        return [root / "bin" / "run_aster.bat" for root in roots]
 
     def prepare_launch(self, case_dir: Path, nprocs: int, nt: int) -> None:
         """Write the export to run, with n MPI processes and nt threads, and create RESU."""

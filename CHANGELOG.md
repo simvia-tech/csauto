@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+- Windows: the native runtime finds code_aster installed by its Windows installer (`code_aster-<version>-win64.msi`), which does not touch PATH: its environment wrapper `bin\run_aster.bat` under `%LOCALAPPDATA%\code_aster` (its default), `%ProgramFiles%\code_aster`, or the folder "Installed apps" records for it. `csauto doctor` and New Campaign find it as they find code_saturne
+
+### Fixed
+- VS Code extension: New Campaign no longer stays blank when the solver list cannot be read, for instance when the Python in use prints something before it (#69). The list is read from the last line csauto prints, and a failure now shows an error pointing to the csauto logs
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

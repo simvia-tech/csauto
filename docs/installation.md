@@ -73,13 +73,13 @@ You need at least one runtime for your solver:
 
 | Runtime       | Requirement                                                                                              |
 |---------------|----------------------------------------------------------------------------------------------------------|
-| `native`      | The solver's executable (`code_saturne`, `run_aster` for code_aster, `runcode.py` for openTELEMAC) in PATH or set via `solver_bin`; on Windows, code_saturne installed by its Windows installer is found without either |
+| `native`      | The solver's executable (`code_saturne`, `run_aster` for code_aster, `runcode.py` for openTELEMAC) in PATH or set via `solver_bin`; on Windows, code_saturne and code_aster installed by their Windows installers are found without either |
 | `singularity` | Apptainer/Singularity and a `.sif` image                                                                 |
 | `docker`      | Docker engine; the image defaults to the solver's own (`simvia/code_saturne`, `simvia/code_aster:17.4.0`, `simvia/opentelemac:v9.1.0`) |
 
 ## Windows
 
-csauto runs on Windows directly with **code_saturne installed by its Windows installer** (`code_saturne-<version>-win64.msi`), in its native runtime. code_aster, the Docker and Apptainer runtimes and Slurm run inside [WSL](https://learn.microsoft.com/windows/wsl/install) instead: open the folder in a WSL window and follow the Linux instructions there.
+csauto runs on Windows directly with **code_saturne or code_aster installed by their Windows installers** (`code_saturne-<version>-win64.msi`, `code_aster-<version>-win64.msi`), in its native runtime. The Docker and Apptainer runtimes and Slurm run inside [WSL](https://learn.microsoft.com/windows/wsl/install) instead: open the folder in a WSL window and follow the Linux instructions there.
 
 For the native setup:
 

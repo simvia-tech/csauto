@@ -429,6 +429,26 @@ def test_code_saturne_has_no_installation_folders_outside_windows(monkeypatch) -
     assert CodeSaturneAdapter().native_bin_candidates() == []
 
 
+def test_code_aster_looks_for_the_msi_wrapper(tmp_path: Path, monkeypatch) -> None:
+    from csauto.solvers import code_aster
+    from csauto.solvers.code_aster import CodeAsterAdapter
+
+    monkeypatch.setattr(code_aster, "IS_WINDOWS", True)
+    monkeypatch.setattr(code_aster, "windows_uninstall_locations", lambda _prefix: [tmp_path / "custom"])
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "user"))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "machine"))
+
+    candidates = CodeAsterAdapter().native_bin_candidates()
+
+    assert candidates == [
+        tmp_path / "custom" / "bin" / "run_aster.bat",
+        tmp_path / "user" / "code_aster" / "bin" / "run_aster.bat",
+        tmp_path / "machine" / "code_aster" / "bin" / "run_aster.bat",
+    ]
+    monkeypatch.setattr(code_aster, "IS_WINDOWS", False)
+    assert CodeAsterAdapter().native_bin_candidates() == []
+
+
 def test_the_native_runtime_finds_an_installation_outside_path(tmp_path: Path, monkeypatch) -> None:
     from csauto import execution
 
