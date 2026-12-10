@@ -10,9 +10,19 @@ let cached: { python: string; solvers: Promise<SolverInfo[] | undefined> } | und
 /** The solvers csauto offers (`csauto _solvers`), asked once per interpreter. */
 export function listSolvers(python: string, cwd: string, output: vscode.OutputChannel): Promise<SolverInfo[] | undefined> {
   if (!cached || cached.python !== python) {
-    const solvers = runCsauto(python, ["_solvers"], cwd, output).then((result) =>
-      result.ok ? (JSON.parse(result.stdout) as SolverInfo[]) : undefined,
-    );
+    const solvers = runCsauto(python, ["_solvers"], cwd, output).then((result) => {
+      if (!result.ok) {
+        return undefined;
+      }
+      // The JSON is the last line: some Pythons (a solver's bundled one) print before csauto does.
+      const last = result.stdout.trim().split(/\r?\n/).pop() ?? "";
+      try {
+        return JSON.parse(last) as SolverInfo[];
+      } catch {
+        output.appendLine(`[csauto] _solvers printed no solver list:\n${result.stdout}`);
+        return undefined;
+      }
+    });
     cached = { python, solvers };
     // Ask again next time when it failed.
     void solvers.then(

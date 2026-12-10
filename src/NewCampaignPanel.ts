@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { RuntimeManager } from "./RuntimeManager";
 import { writeCampaignConfig } from "./campaignConfig";
-import { errorLine, runCsauto } from "./csautoProcess";
+import { errorLine, runCsauto, showFailure } from "./csautoProcess";
 import { generateCases } from "./generateCases";
 import { CreateRequest, ToExtension, ToWebview } from "./newCampaignProtocol";
 import { listSolvers } from "./solvers";
@@ -39,7 +39,12 @@ export class NewCampaignPanel {
     panel.onDidDispose(() => {
       NewCampaignPanel.current = undefined;
     });
-    panel.webview.onDidReceiveMessage((message: ToExtension) => void this.handle(message));
+    panel.webview.onDidReceiveMessage((message: ToExtension) =>
+      this.handle(message).catch((error: unknown) => {
+        this.output.appendLine(`[csauto] New Campaign: ${String(error)}`);
+        void showFailure("New Campaign failed: see the csauto logs.", this.output);
+      }),
+    );
     panel.webview.html = this.html();
   }
 
