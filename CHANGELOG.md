@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-11
+
 ### Added
 - Windows: the native runtime finds code_aster installed by its Windows installer (`code_aster-<version>-win64.msi`), which does not touch PATH: its environment wrapper `bin\run_aster.bat` under `%LOCALAPPDATA%\code_aster` (its default), `%ProgramFiles%\code_aster`, or the folder "Installed apps" records for it. `csauto doctor` and New Campaign find it as they find code_saturne
 
