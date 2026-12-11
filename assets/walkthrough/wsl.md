@@ -1,8 +1,8 @@
 # Windows: native or WSL
 
-csauto runs on Windows directly with **code_saturne installed by its Windows installer**: csauto finds it in its installation folder (`%LOCALAPPDATA%\Programs\code_saturne\<version>` by default), without any PATH setting. Stay in this window and follow the next steps of this guide.
+csauto runs on Windows directly with **code_saturne or code_aster installed by their Windows installers**: csauto finds them in their installation folders (`%LOCALAPPDATA%\Programs\code_saturne\<version>` and `%LOCALAPPDATA%\code_aster` by default), without any PATH setting. Stay in this window and follow the next steps of this guide.
 
-**code_aster, Docker and Apptainer** run inside WSL, the Linux that ships with Windows:
+**Docker and Apptainer** run inside WSL, the Linux that ships with Windows:
 
 1. Install WSL from a PowerShell window, then restart:
 

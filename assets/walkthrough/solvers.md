@@ -15,7 +15,7 @@ Structural mechanics, from `.export` and `.comm` studies.
 Computational fluid dynamics, from `setup.xml` cases.
 
 - **Docker (recommended).** csauto lists the `simvia/code_saturne` versions from Docker Hub and downloads the one you pick.
-- **A native install.** csauto finds `code_saturne` on your PATH, or on Windows the code_saturne installed by its Windows installer.
+- **A native install.** csauto finds `code_saturne` on your PATH, or on Windows the code_saturne or code_aster installed by its Windows installer.
 - **Apptainer or Singularity**: point the campaign to a `.sif` image of code_saturne.
 
 For Docker, install [Docker Desktop](https://docs.docker.com/get-started/get-docker/) on macOS or Windows (with WSL), or Docker Engine on Linux, and make sure it is running.
