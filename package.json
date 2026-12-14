@@ -471,15 +471,15 @@
     "vscode:prepublish": "[ -n \"$CSAUTO_SKIP_PREPUBLISH\" ] || (rm -rf bundled/wheels && npm run package && npm run bundle)"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.6.4",
     "@types/vscode": "~1.90.0",
     "esbuild": "^0.28.2",
     "npm-run-all2": "^9.1.0",
-    "svelte": "^5.57.2",
+    "svelte": "^5.60.2",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4"
+    "vite": "^8.4.2"
   }
 }
