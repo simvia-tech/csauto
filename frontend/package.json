@@ -16,20 +16,20 @@
     "format:check": "prettier --check ."
   },
   "devDependencies": {
-    "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.5.2",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@sveltejs/adapter-static": "^4.0.2",
+    "@sveltejs/kit": "^3.6.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tailwindcss/vite": "^4.3.5",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "prettier-plugin-svelte": "4.1.1",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vite": "^8.4.2"
+    "vite": "^8.4.5"
   },
   "dependencies": {
-    "@lucide/svelte": "^1.89.0",
+    "@lucide/svelte": "^1.95.0",
     "chart.js": "^4.6.3",
     "chartjs-plugin-annotation": "^3.1.0",
     "chartjs-plugin-zoom": "^3.0.2"
